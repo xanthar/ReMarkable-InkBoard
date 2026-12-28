@@ -13,7 +13,7 @@
     const PORTRAIT_ASPECT = 3 / 4;      // sheet width / height in the Vertical view (tablet in portrait)
     const PEN_WIDTH = 0.0035;           // full-pressure line width as a fraction of the sheet's short side
     const MIN_FACTOR = 0.25;            // width at zero pressure, as a fraction of full width
-    // Image export, described in docs/architecture.md "Image export": the rM2 screen size in pixels.
+    // Image export, described in docs/page-and-link.md "Image export": the rM2 screen size in pixels.
     const EXPORT_SHORT = 1404;
     const EXPORT_LONG = 1872;
     const NOTICE_MS = 2500;
@@ -44,7 +44,7 @@
     const frameState = document.getElementById("frame-state");
     const frameGlyph = frameState.querySelector(".frame-glyph");
     const frameText = frameState.querySelector(".frame-text");
-    // The tablet's frame, described in docs/architecture.md "Image export", Screen: portrait, RGBA, from the server.
+    // The tablet's frame, described in docs/page-and-link.md "Image export", Screen: portrait, RGBA, from the server.
     const FRAME_W = 1404;
     const FRAME_H = 1872;
     const FRAME_URL = "/api/v1/screen/frame";
@@ -191,7 +191,7 @@
     }
 
     function drawFrom(t, stroke, start) {
-        if (stroke.tool !== "pen") return;   // eraser strokes are kept, not drawn (see ROADMAP, eraser drawing)
+        if (stroke.tool !== "pen") return;   // eraser strokes are kept, not drawn (see ROADMAP, R-10)
         const pts = stroke.pts;
         for (let i = Math.max(start, 0); i < pts.length; i++) {
             if (i === 0) dot(t, pts[0]); else segment(t, pts[i - 1], pts[i]);

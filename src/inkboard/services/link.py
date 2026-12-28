@@ -46,10 +46,10 @@ REJECT_S = 600.0
 SEARCH_BACKOFF_S = (300.0, 900.0, 3600.0)  # after the first search of a lost episode
 VALIDATE_TIMEOUT_S = 10.0
 ISOLATION_HINT = "guest or company Wi-Fi may block devices from reaching each other"
-NO_MAC_HINT = "Wi-Fi search off - set INKBOARD_TABLET_MAC (see README, USB and Wi-Fi)"
+NO_MAC_HINT = "Wi-Fi search off - set INKBOARD_TABLET_MAC (see docs/operations/device-setup.md, D3b)"
 HOST_KEY_HINT = (
     "different SSH host key - not the tablet, or the tablet after a firmware update "
-    "(see README, After a tablet firmware update)"
+    "(see docs/operations/device-setup.md, After a tablet firmware update)"
 )
 STATE_KEYS = ("wifi_reported", "wifi_last_ok")
 

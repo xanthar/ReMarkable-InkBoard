@@ -1,71 +1,146 @@
 # Roadmap
 
-inkboard is for sketching ideas and rough diagrams by hand and handing them to an AI agent, which
-reviews them or turns them into Mermaid, text or code. Drawing an idea is often quicker than
-describing it. This file lists what is done, what comes next, and what was deliberately left out,
-with the reason.
+- **Next free ID:** R-19
 
-## Done (0.2.0)
+inkboard is for sketching ideas and rough diagrams by hand and handing them to an AI agent, which reviews them or turns them into Mermaid, text or
+code. Drawing an idea is often quicker than describing it. Open work only. What a user notices of finished work stands in
+[CHANGELOG.md](CHANGELOG.md), and the rest in Git.
 
-- **An agent pulls the picture itself:** `inkboard snapshot --out FILE` saves the Screen view as a
-  PNG from a running `serve`, with the same pixels as the page's Save PNG (pinned by a test), the
-  menu left out and a landscape page turned upright; one line and an exit code tell a script or an
-  agent what happened. It is a client of `serve`'s own WebSocket, and encodes the PNG itself with
-  the standard library, so the server gained no image library and no new route (ADR 0004).
+## Where it stands
 
-## Done (0.1.0)
+inkboard is in use and is kept running: faults and dependencies are looked after, and no new feature is being built. It draws live, shows the
+tablet's screen, works over USB and Wi-Fi, and an agent can fetch the picture itself. The most serious known fault is
+[R-1](#r-1-uv-run-works-beside-a-running-serve-after-an-update). Nothing here is decided to be next.
 
-- **Live strokes (Sketch):** pen strokes in the browser as you draw, the line width following
-  pressure, upright in portrait and landscape, reconnecting by itself after the tablet sleeps.
-- **Image export:** Copy image puts the drawing on the clipboard as a PNG for an agent chat, and
-  Save PNG downloads it: black ink on white at the tablet's screen size, following the view.
-- **Screen view:** the tablet's own screen a moment after the pen lifts, erasing, selections and
-  menus included; read-only over SSH, nothing installed on the tablet; Copy menu leaves the
-  toolbar out of the image (ADR 0002).
-- **USB or Wi-Fi, cable optional:** the cable when it is in, the tablet's Wi-Fi when it is not,
-  switching by itself; every Wi-Fi connection checks the tablet's host key first (ADR 0003).
+## Overview
+
+Made from the items below by the owner's skill `doc-standards`. Change the items first. Without the skill, do the same here by hand:
+add, change or remove the item's row, and correct the three lines above the table. A column that no item uses is left out, and when
+nothing is open, the overview is the one word `none`. When more than one item is open and the "Waits for" of each begins with
+`the owner`, the second line says `every item below`. A new item takes the next free ID, which then goes up by one, and has the same
+lines as the others in its section. A new fault stands under Later and waits for the owner. An item under Later moves to Next when the
+owner says yes to it. An item leaves the file when it is done. Work that the owner asks for needs no item when it is finished before
+it is put down. Work that is left unfinished gets one under Now first, with the lines "Why", "Done when" and "Started".
+
+<!-- BEGIN:gen:overview -->
+- **Ready to start:** none
+- **Waits for the owner:** R-1, R-2, R-3, R-5, R-6, R-7
+- **Due:** none
+
+| ID | What | Where | Waits for |
+|---|---|---|---|
+| [R-1](#r-1-uv-run-works-beside-a-running-serve-after-an-update) | uv run works beside a running serve after an update | Later | the owner: shall it be corrected now? |
+| [R-2](#r-2-a-disk-image-can-be-written-back-to-the-tablet) | A disk image can be written back to the tablet | Later | the owner: shall it be tried on a tablet, or is the copy of the files enough? |
+| [R-3](#r-3-the-way-out-of-the-setup-has-been-followed-once) | The way out of the setup has been followed once | Later | the owner: shall it be run on the tablet, and set up again afterwards? |
+| [R-4](#r-4-an-agent-sees-what-changed-between-two-pictures) | An agent sees what changed between two pictures | Later | a real change that an agent misses by eye |
+| [R-5](#r-5-the-page-shows-where-the-pen-hovers) | The page shows where the pen hovers | Later | the owner: shall it be built? |
+| [R-6](#r-6-a-tablet-on-another-network-is-found) | A tablet on another network is found | Later | the owner: shall it be built? |
+| [R-7](#r-7-the-page-leads-through-a-changed-host-key) | The page leads through a changed host key | Later | the owner: shall it be built? |
+| [R-8](#r-8-copy-menu-knows-the-left-handed-toolbar) | Copy menu knows the left-handed toolbar | Later | a measurement on a tablet with the left-handed toolbar |
+| [R-9](#r-9-screen-works-on-more-firmware-versions) | Screen works on more firmware versions | Later | a measurement on a tablet with that firmware |
+<!-- END:gen:overview -->
+
+## Now
+
+none
 
 ## Next
 
-### What changed between two pulls
-
-An agent that pulls the page again compares the new picture with the last one by eye. A pixel
-difference (what was added, what was erased) would make that exact. Deferred until a real change
-is missed by eye.
+none
 
 ## Later
 
-- **Pen marker.** The digitizer reports the pen's position while it hovers just above the glass.
-  Show it as a dot on the page, with a toggle; most useful in the Screen view, which lags the
-  tablet by a second or two. The drawing and the exported image do not change.
-- **Tablet on another network (VLAN).** The Wi-Fi search reads the PC's neighbour (ARP) cache,
-  which only holds hosts on the PC's own subnets. A tablet on a separate network behind the router,
-  such as an IoT VLAN, is never found: the remembered address is stale until the tablet is plugged
-  in once (it then reports its new address) or the address is listed in `INKBOARD_WIFI_ADDRESSES`
-  by hand. Option: an opt-in, configured subnet that is searched with a bounded port-22 check, the
-  host key being the proof as today. It must keep the search opt-in and bounded (ADR 0003).
-- **A changed host key, guided.** A firmware update or a reset gives the tablet a new SSH host key,
-  and inkboard refuses it, which is right. Today the way back is the runbook's `ssh-keygen` steps
-  by hand. The page could show the new fingerprint, compare it with the one read over the USB
-  cable, and lead through trusting it, without weakening the check.
+### R-1 uv run works beside a running serve after an update
+- **Why:** on Windows, `uv run inkboard snapshot` fails when the project's files have changed since `serve` was started. uv wants to install inkboard again, and
+  `serve` holds `inkboard.exe` open. uv then ends with exit code 2, which `snapshot` itself uses for wrong use, so an agent is led to correct a command that is
+  right.
+- **Waits for:** the owner: shall it be corrected now?
+- **Known so far:**
+  - tried on 28-12-2026 with uv 0.13.6 and a replay. It fails after a change of `pyproject.toml`, and works when nothing has changed
+  - until then, start `serve` again after an update, or run the command as `uv run --no-sync inkboard snapshot`
 
-## Parked
+### R-2 A disk image can be written back to the tablet
+- **Why:** the backup holds raw images of the whole storage as the last resort, and nobody has written one back. Whoever needs it has no steps to follow.
+- **Waits for:** the owner: shall it be tried on a tablet, or is the copy of the files enough?
+- **Known so far:**
+  - it needs the USB recovery mode of the tablet
+  - one file has been restored from the copy of `/home` and `/etc`, on 27-10-2026
+- **See:** [the runbook](docs/operations/device-setup.md#d8-back-up-the-whole-tablet)
 
-| Item | Why |
-|---|---|
-| Eraser drawing in Sketch | Needs the **Marker Plus**, whose eraser end the pen stream reports as `rubber`; inkboard already receives those strokes and could paint them white. With the standard Marker the toolbar Eraser is used with the tip and arrives as an ordinary pen stroke, so the page cannot tell erasing from drawing. The Screen view shows erasing as the tablet does. |
-| Shape cleanup | The agent reading the image turns rough shapes into a clean diagram. Revisit only if that falls short. |
-| Text cleanup | The agent reads handwriting from the image. Revisit only if that falls short. |
+### R-3 The way out of the setup has been followed once
+- **Why:** nothing shows that the steps that turn off SSH over Wi-Fi, remove the key and remove inkboard have been run. One of them has no command.
+- **Waits for:** the owner: shall it be run on the tablet, and set up again afterwards?
+- **Known so far:** a command that removes the key's line from `authorized_keys` on the tablet is `not known`
+- **See:** [the runbook](docs/operations/device-setup.md#remove-the-key-login)
 
-## Deferred, with the reason
+### R-4 An agent sees what changed between two pictures
+- **Why:** an agent that fetches the page again compares the new picture with the last one by eye. A difference of the pixels, what was added and what was
+  erased, would make that exact.
+- **Waits for:** a real change that an agent misses by eye
 
-| Item | Why not now |
-|---|---|
-| SVG export | PNG covers the agent use; SVG waits until something needs vectors. |
-| Crop the image to the drawing | The image is the full sheet, like the tablet. Revisit if an agent misreads small sketches. |
-| Live video of the screen | The Screen view takes a picture when the pen rests (about 0.85 s per picture). Smooth live video needs a helper installed on the tablet (for example goMarkableStream), a change to the tablet that inkboard avoids. |
-| Left-handed toolbar in Copy menu | Only the right-handed toolbar was measured; other layouts keep the menu in the image and say so. |
-| Firmware versions beyond 3.24 and 3.29 for Screen | Each needs a measurement on a real tablet (runbook D7); pull requests with one are welcome. |
-| `serve --open` | Opening the browser is one click. |
-| Tray icon / autostart | inkboard is started when it is used. |
-| Latency instrumentation | No lag was visible at the default batching of 16 ms. |
+### R-5 The page shows where the pen hovers
+- **Why:** the Screen view is a second or two behind the tablet, so nobody can see on the page where the pen is.
+- **Waits for:** the owner: shall it be built?
+- **Known so far:**
+  - the digitizer reports the pen's position while it hovers just above the glass
+  - it would be a dot on the page that can be turned on and off. The drawing and the exported image do not change
+
+### R-6 A tablet on another network is found
+- **Why:** the Wi-Fi search reads the PC's neighbour cache (ARP), which only holds devices on the PC's own subnets. A tablet on a separate network behind the router, such as a VLAN for
+  devices, is never found.
+- **Waits for:** the owner: shall it be built?
+- **Known so far:**
+  - until then, plug the tablet in once, so that it reports its new address, or list the address in `INKBOARD_WIFI_ADDRESSES`
+  - an option: a subnet that the user configures, searched with a limited check of port 22. The host key is the proof, as today
+  - the search must stay opt-in and limited
+- **See:** [ADR 0003](docs/adr/0003-usb-or-wifi-link.md)
+
+### R-7 The page leads through a changed host key
+- **Why:** a firmware update or a reset gives the tablet a new SSH host key. inkboard refuses it, which is right, and the user must then replace it by hand with
+  `ssh-keygen`.
+- **Waits for:** the owner: shall it be built?
+- **Known so far:** the page could show the new fingerprint, compare it with the one that is read over the USB cable, and lead through trusting it. The check must not become
+  weaker
+- **See:** [the runbook](docs/operations/device-setup.md#replace-the-stored-host-key)
+
+### R-8 Copy menu knows the left-handed toolbar
+- **Why:** only the right-handed toolbar was measured. With any other layout, the menu stays in the picture, and the page says so.
+- **Waits for:** a measurement on a tablet with the left-handed toolbar
+
+### R-9 Screen works on more firmware versions
+- **Why:** Screen reads a place in memory that was measured on 3.24 and 3.29, and refuses every other version.
+- **Waits for:** a measurement on a tablet with that firmware
+- **Known so far:** a pull request with one is welcome
+- **See:** [the runbook, D7](docs/operations/device-setup.md#d7-measure-the-screen-offset-and-the-menu)
+
+## Not planned
+
+### R-10 Sketch shows what is erased
+- **Why not:** it needs the Marker Plus, whose eraser end the pen stream reports as `rubber`. inkboard receives those strokes already, and could paint them white. With the
+  standard Marker, the toolbar's Eraser is used with the tip and arrives as an ordinary stroke, so the page cannot tell erasing from drawing. The Screen view shows erasing as the tablet
+  does. Decided by the owner, 26-10-2026
+
+### R-11 Rough shapes are made clean
+- **Why not:** the agent that reads the picture turns rough shapes into a clean diagram. It comes back only if that falls short. Decided by the owner, 28-12-2026
+
+### R-12 Handwriting is made into text
+- **Why not:** the agent reads handwriting from the picture. It comes back only if that falls short. Decided by the owner, 28-12-2026
+
+### R-13 A drawing can be saved as SVG
+- **Why not:** a PNG is enough for an agent. It comes back when something needs vectors. Decided by the owner, 28-12-2026
+
+### R-14 The picture is cropped to the drawing
+- **Why not:** the picture is the full sheet, like the tablet. It comes back if an agent misreads small sketches. Decided by the owner, 28-12-2026
+
+### R-15 The screen is shown as live video
+- **Why not:** smooth video needs a helper that is installed on the tablet, such as goMarkableStream, and inkboard avoids such a change to the tablet. Screen takes a picture when the
+  pen rests, in about 0.85 seconds. Decided by the owner, 28-12-2026
+
+### R-16 serve opens the browser
+- **Why not:** opening the browser is one click. Decided by the owner, 28-12-2026
+
+### R-17 inkboard starts with Windows, or sits in the tray
+- **Why not:** it is started when it is used. Decided by the owner, 28-12-2026
+
+### R-18 The delay from pen to page is measured
+- **Why not:** no lag was seen at the default of 16 ms. Decided by the owner, 28-12-2026

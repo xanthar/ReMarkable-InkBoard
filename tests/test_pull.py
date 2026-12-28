@@ -180,12 +180,12 @@ def test_snapshot_writes_the_current_screen_as_a_png(tmp_path: Path, capfd: pyte
     assert [p.name for p in tmp_path.iterdir()] == ["screen.png"]  # no temp file left
 
 
-def test_the_readme_documents_the_same_line() -> None:
-    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
-    documented = re.search(r"^\s*(\^saved .*\$)$", readme, re.MULTILINE)
-    example = re.search(r"^\s*(saved n=\d+ .*)$", readme, re.MULTILINE)
+def test_the_guide_documents_the_same_line() -> None:
+    guide = (Path(__file__).parents[1] / "docs" / "driving-inkboard.md").read_text(encoding="utf-8")
+    documented = re.search(r"^\s*(\^saved .*\$)$", guide, re.MULTILINE)
+    example = re.search(r"^\s*(saved n=\d+ .*)$", guide, re.MULTILINE)
     assert documented is not None and example is not None
-    assert documented[1] == re.sub(r"\?P<\w+>", "", LINE.pattern)  # the README is the contract
+    assert documented[1] == re.sub(r"\?P<\w+>", "", LINE.pattern)  # the guide is the contract
     assert LINE.match(example[1])
 
 
@@ -612,8 +612,8 @@ def test_the_websockets_logger_would_talk_at_debug(caplog: pytest.LogCaptureFixt
 
 
 # SHA-256 of the RGBA pixels of the page's own Save PNG of the replay test card (frame 1, Vertical,
-# Copy menu off), taken with the snippet in CONTRIBUTING.md, "Checking that the Screen export
-# matches". The command writes the same pixels without alpha; the happy-path test ties the two.
+# Copy menu off), taken as docs/operations/maintenance.md, "Take the hash of the Screen export
+# again", says. The command writes the same pixels without alpha; the happy-path test ties the two.
 PAGE_TEST_CARD_RGBA_SHA256 = "4a0bdf194e6367d3bdf852658a3415dacddd17281f5c809458a768a8919828e4"  # gitleaks:allow
 
 

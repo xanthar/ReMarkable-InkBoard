@@ -6,8 +6,8 @@
 | `rm2-sample.bin` | A real recording from a reMarkable 2 in portrait mode: a circle, a square and the word "inkboard" (11 strokes, 11,734 events). It is the only check of the decoder and the default orientation against a real device. Deliberately non-personal; its timestamps were shifted to start at 1000 s, with every gap unchanged (inkboard has no command for that). `tests/test_rm2_sample.py` expects exactly 11 strokes, so a replacement with another count changes that number too. | `uv run inkboard record --out tests/fixtures/rm2-sample.bin --seconds 30`, drawing only those three things |
 
 The Screen export has no image fixture: the test card is synthetic, so `tests/test_pull.py` pins
-only the SHA-256 of the page's own Save PNG of it (`PAGE_TEST_CARD_RGBA_SHA256`). CONTRIBUTING.md,
-"Checking that the Screen export matches", says how to take it again.
+only the SHA-256 of the page's own Save PNG of it (`PAGE_TEST_CARD_RGBA_SHA256`).
+`docs/operations/maintenance.md`, "Take the hash of the Screen export again", says how.
 
 Raw captures of your own drawing go to `recordings/`, which git ignores: they are handwriting.
 Test data never uses real device identifiers or networks: MAC addresses come from the

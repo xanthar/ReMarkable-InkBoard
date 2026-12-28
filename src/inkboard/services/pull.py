@@ -26,7 +26,7 @@ from websockets.typing import Origin
 
 from inkboard.services.screen import FRAME_BYTES, FRAME_H, FRAME_W, Rect
 
-# Exit codes: the contract a script or an agent reads (README, "inkboard snapshot for scripts").
+# Exit codes: the contract a script or an agent reads (docs/driving-inkboard.md, "When it fails").
 OK, UNEXPECTED, USAGE, UNREACHABLE, NOT_CONNECTED, GRAB_FAILED, TIMED_OUT = range(7)
 
 OPEN_TIMEOUT_S = 5.0
