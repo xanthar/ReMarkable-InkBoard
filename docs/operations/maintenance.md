@@ -19,7 +19,7 @@ drawn, shown or written.
 
 | You see, or want to | It means | Do this |
 |---|---|---|
-| `test_the_painted_test_card_matches_the_page_export` fails | the pixels of the page's export or of `inkboard snapshot` have changed. That is a fault, unless it was the purpose | find the change first. If it was intended, [take the hash of the Screen export again](#take-the-hash-of-the-screen-export-again) |
+| `test_the_painted_test_card_matches_the_page_export` fails | the pixels of `inkboard snapshot` or of the test card have changed. That is a fault, unless it was the purpose. The test does not see a change in the page | find the change first. If it was intended, [take the hash of the Screen export again](#take-the-hash-of-the-screen-export-again) |
 | Change the page's script, style or drawing | an exported picture can change in ways that no unit test sees | [Prove that the Sketch export is unchanged](#prove-that-the-sketch-export-is-unchanged) |
 | Replace a picture in the README | | [Take a new screenshot](#take-a-new-screenshot) |
 | Release a version | | [Make a release](#make-a-release) |
@@ -158,6 +158,7 @@ none. It changes nothing in the repository. To take a new baseline, remove the k
 ### Before you start
 
 - `main` is green on GitHub, and the clone has no changes that are not committed.
+- Stop `serve` if it runs from this clone. It holds `inkboard.exe` open, and `uv sync` in step 2 then fails.
 - `<VERSION>` below is the new number, such as `1.4.0`, without a `v`.
 
 ### Steps
@@ -180,7 +181,7 @@ none. It changes nothing in the repository. To take a new baseline, remove the k
 
    **Check:** the difference is the one line with inkboard's version.
 3. In `CHANGELOG.md`, give Unreleased the version and the date, put a new, empty Unreleased above it, and correct the links at the end of the file. Then look in the other documents for what they say about versions.
-4. Run [every check](../../AGENTS.md#commands), and commit:
+4. Run [every check](../../AGENTS.md#commands), and commit. Add each other document that you corrected in step 3 to the first command:
 
    ```powershell
    git add pyproject.toml uv.lock CHANGELOG.md
@@ -195,16 +196,23 @@ none. It changes nothing in the repository. To take a new baseline, remove the k
    ```
 
    **Check:** no address, path, name or picture that belongs to a person, and no author with a private e-mail address.
-6. **Stop:** what follows is public, and stays in clones when it is taken back. The owner says yes to the merge, the tag and the release.
+6. **Stop:** what follows is public, and stays in clones when it is taken back. The owner says yes to the push of the branch, the merge, the tag and the release. Push the branch first, and wait for its CI:
+
+   ```powershell
+   git push -u origin release/<VERSION>
+   gh run list --branch release/<VERSION>
+   ```
+
+   When it is green, merge:
 
    ```powershell
    git switch main
    git merge --ff-only release/<VERSION>
    git push origin main
-   gh run watch --repo xanthar/ReMarkable-InkBoard
+   gh run list --branch main --limit 4
    ```
 
-   **Check:** CI on `main` is green, and so is CodeQL.
+   **Check:** both CI and CodeQL are `completed` and `success` for the new commit on `main`. Repeat the last command until they are.
 7. Write the notes in a file outside the repository, `<NOTES>`, from the changelog, and read them for private values. Then set the tag and make the release:
 
    ```powershell
@@ -213,7 +221,7 @@ none. It changes nothing in the repository. To take a new baseline, remove the k
    gh release create v<VERSION> --repo xanthar/ReMarkable-InkBoard --title "inkboard <VERSION>" --notes-file <NOTES>
    ```
 
-8. Delete the branch with `git branch -d release/<VERSION>`, and start `serve` again where inkboard is used.
+8. Delete the branch with `git branch -d release/<VERSION>` and `git push origin --delete release/<VERSION>`, and start `serve` again where inkboard is used.
 
 ### Verify
 
@@ -230,4 +238,4 @@ none. It changes nothing in the repository. To take a new baseline, remove the k
 
 ### The way back
 
-Until step 6, delete the branch. After it, `main` is corrected with a new commit. After step 7, the version stays out: correct it in the next one, and mark the old one `[YANKED]` in the changelog when nobody should use it.
+Until the merge in step 6, delete the branch. After it, `main` is corrected with a new commit. After step 7, the version stays out: correct it in the next one, and mark the old one `[YANKED]` in the changelog when nobody should use it.

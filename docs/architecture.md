@@ -54,15 +54,17 @@ The link between them, USB or Wi-Fi, is chosen by a part of `serve` that is not 
 - **Link** (`src/inkboard/services/link.py`): chooses USB or Wi-Fi before every connection, watches the cable, remembers the tablet's address in `link.json`, and decides when the network may be searched. It only offers a place to try: ssh proves that it is the
   tablet.
 - **Search** (`src/inkboard/services/discovery.py`): finds the tablet by its MAC on the PC's own networks, on Windows only.
-- **Strokes** (`src/inkboard/services/events.py`, `src/inkboard/services/strokes.py`, `src/inkboard/services/geometry.py`): decode the raw records, make strokes of them, and turn the digitizer's units into those of an upright page. Hovering is ignored.
+- **Strokes** (`src/inkboard/services/events.py`, `src/inkboard/services/strokes.py`, `src/inkboard/services/geometry.py`): decode the raw records, make strokes of them, and turn the digitizer's units into those of an upright page. Hovering is ignored. When the tablet says that it dropped events (`SYN_DROPPED`), or the connection was replaced, the open stroke ends and the pressure decides whether the pen is down, because the
+  touch that began may have ended unseen. Otherwise a hovering pen would draw.
 - **Hub** (`src/inkboard/services/hub.py`): holds the strokes of the page, defines the messages of the WebSocket, and sends each one to every client. It tells the screen reader when the pen goes down and up.
 - **Screen reader** (`src/inkboard/services/screen.py`): decides when to read, reads one frame over ssh, checks it, and recognises the tablet's menu by its icons. It keeps the newest frame in memory only while somebody shows Screen. In a replay, a synthetic test card
   takes the place of the tablet.
 
 ### Around it
 
-- **Page** (`src/inkboard/static/`): draws the strokes and the frame, and makes the exported picture. It loads nothing from the internet.
+- **Page** (`src/inkboard/static/`): draws the strokes and the frame, and makes the exported picture. Sketch has one drawing path for the page and the export, so that they look the same. It loads nothing from the internet.
 - **Snapshot** (`src/inkboard/services/pull.py`): a client of a running `serve`. It asks for a new frame the way the page does, and turns it into a PNG file itself, with the standard library.
+- **Probe** (`src/inkboard/services/probe.py`): finds the pen device, the size of a record and the orientation, for the setup.
 - **Backup** (`scripts/tablet_backup.py`): copies the tablet's whole storage and verifies it. It is not part of the package, and uses the same ssh settings.
 - **Unit file for the tablet** (`contrib/`): turns passwords off for SSH over Wi-Fi. A person installs it.
 
@@ -79,7 +81,7 @@ Settings (`src/inkboard/core/config.py`) are special in one way: the host and th
 ### A stroke is drawn
 
 1. `serve` starts the pen source, which asks the link for a route before every connection: [USB first, then the known Wi-Fi addresses, then the search](page-and-link.md#usb-and-wi-fi).
-2. ssh runs a fixed command on the tablet. It writes a marker to stderr, then the tablet's own Wi-Fi address, and then becomes `dd` on the pen device. The marker means "connected", the address goes to `link.json`, and any other line on stderr becomes the status on the page.
+2. ssh runs a fixed command on the tablet. It writes a marker to stderr, then the tablet's own Wi-Fi address, and then becomes `dd` on the pen device. The marker means "connected", the address goes to `link.json`, and the last other line on stderr becomes the status on the page when the connection never came up. When it did, the page says `connection lost`, and the line goes to the log.
 3. One thread reads the raw records and decodes them, and hands them over to the asyncio loop.
 4. The hub makes strokes of them, turns them upright, gathers points for `INKBOARD_BATCH_MS` and sends them over the WebSocket. The page draws only what is new.
 5. When the connection ends, the hub ends the open stroke, so that nothing joins it to the next one. The pen source waits 1, 2 and then 3 seconds and tries again. When the cable goes in or out, the link's watcher ends the connection on purpose, and there is no
@@ -103,22 +105,23 @@ Settings (`src/inkboard/core/config.py`) are special in one way: the host and th
 
 ## Rules that always hold
 
-A change that must break one of these is a design decision with an ADR of its own.
+A change that must break one of these is a design decision with an ADR of its own. `Proven by` names a test that was seen to fail, on 28-12-2026, when the rule was broken in a copy of the code.
 
-- **Pen sources run in threads, and never as subprocesses of asyncio.** A Selector loop on Windows cannot start them. They hand over with `call_soon_threadsafe`, through `Hub.callbacks`. Tested by `tests/test_hub.py`, not seen to fail. No test shows that a source is not
-  started by asyncio.
+- **Pen sources run in threads, and never as subprocesses of asyncio.** A Selector loop on Windows cannot start them. They hand over with `call_soon_threadsafe`, through `Hub.callbacks`. No test shows it.
 - **Both loops of a WebSocket, for sending and receiving, run in one anyio task group.** Plain asyncio tasks take no part in how Starlette cancels, and broke the shutdown. No test shows it.
-- **The types of the static files are set in `src/inkboard/app.py`.** It looks superfluous. Windows can say that `.js` is `text/plain`, and with `nosniff` the browser then refuses the script. Tested by `tests/test_app.py`, not seen to fail.
-- **ssh never gets a terminal (`-t`).** One would change bytes in the stream. No test shows it.
-- **The text of the screen command has no `"`, `\`, `%` or line break.** Windows would change it on the way to ssh. Tested by `tests/test_screen.py`, not seen to fail.
-- **The firmware is checked on the tablet before any memory is read,** because the place in memory is a measurement for each version. Tested by `tests/test_screen.py`, not seen to fail.
-- **A frame that fails its checks never reaches the page.** The place in memory can move, and the page would then show, or an agent get, something that is not the screen. Tested by `tests/test_screen.py`, not seen to fail.
-- **The Sketch export is made in the page, and the Screen export in the page or in the command,** never in the server, which has no image library. `tests/test_pull.py` ties the pixels of the command to those of the page. Tested by `tests/test_pull.py`, not seen to
-  fail.
-- **An error is logged without local variables.** `rich` comes in with the development tools, and structlog then prints every local variable of an error, also a frame or a list of points. So `src/inkboard/core/logging.py` sets `plain_traceback`. Tested by
-  `tests/test_logging.py`, not seen to fail.
-- **A search that stops at a limit says so on the page.** Otherwise the user would believe that the tablet is not there. Tested by `tests/test_discovery.py`, not seen to fail.
-- **`tests/fixtures/demo.bin` is generated and never edited.** Tested by `tests/test_cli.py`, not seen to fail.
+- **The types of the static files are set in `src/inkboard/app.py`.** It looks superfluous. Windows can say that `.js` is `text/plain`, and with `nosniff` the browser then refuses the script. Proven by `tests/test_app.py` for `.js`, but only on a PC where Windows says the wrong type. On others, the test may pass without the rule.
+- **ssh never gets a terminal (`-t`).** One would change bytes in the stream. Proven by `tests/test_sources.py`.
+- **The text of the screen command has no `"`, `\`, `%` or line break.** Windows would change it on the way to ssh. Proven by `tests/test_screen.py`.
+- **The firmware is checked on the tablet before any memory is read,** because the place in memory is a measurement for each version. Proven by `tests/test_screen.py` for the check being there, its place before the read, and its versions. The test only reads the text of the command, so it does not notice a check
+  that is there and does not work. Try a change of it in a shell.
+- **A frame that fails its checks never reaches the page.** The place in memory can move, and the page would then show, or an agent get, something that is not the screen. Proven by `tests/test_screen.py` for a frame that is too short or not opaque. The checks do not recognise every wrong read: a place that has moved by whole pixels, with opaque memory around it, passes.
+- **The Sketch export is made in the page, and the Screen export in the page or in the command,** never in the server, which has no image library. `tests/test_pull.py` ties the pixels of the command to a stored hash of the page's. Proven by that file for a change in the command. No test
+  notices a change in the page, so [it is checked by hand](operations/maintenance.md#prove-that-the-sketch-export-is-unchanged).
+- **The page and `src/inkboard/services/pull.py` never log,** and show only the name of an unexpected error, never its text, because the text could hold a part of the picture. Proven by `tests/test_pull.py` for the error of the command. No test shows the rest.
+- **An error is logged without local variables.** `rich` comes in with the development tools, and structlog then prints every local variable of an error, also a frame or a list of points. So `src/inkboard/core/logging.py` sets `plain_traceback`. Proven by
+  `tests/test_logging.py`.
+- **A search that stops at a limit says so on the page.** Otherwise the user would believe that the tablet is not there. Proven by `tests/test_discovery.py`.
+- **`tests/fixtures/demo.bin` is generated and never edited.** Proven by `tests/test_cli.py`.
 
 What protects against people or programs that should not get in is in [SECURITY.md](../SECURITY.md).
 

@@ -87,6 +87,7 @@ Wake the tablet, run `uv run inkboard serve` in the repository folder, and open 
 | Let an agent fetch it | `uv run inkboard snapshot --out FILE`, while `serve` runs. See [the guide for agents](docs/driving-inkboard.md) |
 | Draw on the page without ink in the notebook | choose the selection tool on the tablet first |
 | Use another port | `uv run inkboard serve --port 8010` |
+| Update inkboard | stop `serve`, run `git pull --ff-only` and `uv sync --locked`, start `serve` again, and load the page with Ctrl+Shift+R |
 | Find out what is wrong | look the text of the chip up in [the runbook](docs/operations/device-setup.md#start-here) |
 | Go on after a firmware update of the tablet | [follow the checks](docs/operations/device-setup.md#after-a-tablet-firmware-update). With SSH over Wi-Fi on, do it at once: the update lets passwords in again |
 | Stop using it | [remove it](docs/operations/device-setup.md#remove-inkboard) from the PC and the tablet |
@@ -95,7 +96,7 @@ Wake the tablet, run `uv run inkboard serve` in the repository folder, and open 
 
 1. inkboard starts the SSH client of your PC and reads the raw data of the tablet's pen as it is written.
 2. It turns the data into strokes, turns them upright, and sends them to the page in your browser.
-3. When you show Screen and the pen rests, a second, short SSH command reads one picture of the screen from the memory of the tablet's own app. It is checked before it is shown, so a wrong read never reaches the page.
+3. When you show Screen and the pen rests, a second, short SSH command reads one picture of the screen from the memory of the tablet's own app. Its size and pixels are checked before it is shown, which stops most wrong reads.
 4. Before every connection, it chooses the way to the tablet: the cable when it is in, and otherwise Wi-Fi.
 
 The parts and how they fit together are in [docs/architecture.md](docs/architecture.md).

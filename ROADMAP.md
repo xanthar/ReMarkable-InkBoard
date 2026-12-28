@@ -1,6 +1,6 @@
 # Roadmap
 
-- **Next free ID:** R-19
+- **Next free ID:** R-27
 
 inkboard is for sketching ideas and rough diagrams by hand and handing them to an AI agent, which reviews them or turns them into Mermaid, text or
 code. Drawing an idea is often quicker than describing it. Open work only. What a user notices of finished work stands in
@@ -24,14 +24,22 @@ it is put down. Work that is left unfinished gets one under Now first, with the 
 
 <!-- BEGIN:gen:overview -->
 - **Ready to start:** none
-- **Waits for the owner:** R-1, R-2, R-3, R-5, R-6, R-7
+- **Waits for the owner:** R-1, R-19, R-20, R-21, R-22, R-23, R-2, R-3, R-24, R-25, R-26, R-5, R-6, R-7
 - **Due:** none
 
 | ID | What | Where | Waits for |
 |---|---|---|---|
 | [R-1](#r-1-uv-run-works-beside-a-running-serve-after-an-update) | uv run works beside a running serve after an update | Later | the owner: shall it be corrected now? |
+| [R-19](#r-19-probe-record-and-the-backup-check-the-host-key-as-serve-does) | probe, record and the backup check the host key as serve does | Later | the owner: shall it be corrected now? |
+| [R-20](#r-20-a-picture-or-a-recording-stays-out-of-every-git-work-tree) | A picture or a recording stays out of every Git work tree | Later | the owner: shall it be corrected now? |
+| [R-21](#r-21-a-test-fails-when-an-important-protection-is-gone) | A test fails when an important protection is gone | Later | the owner: shall the tests be written now? |
+| [R-22](#r-22-a-wrong-read-of-the-screen-is-recognised) | A wrong read of the screen is recognised | Later | the owner: shall it be corrected before the next firmware is measured? |
+| [R-23](#r-23-a-malformed-request-gets-an-ordinary-answer) | A malformed request gets an ordinary answer | Later | the owner: shall it be corrected now? |
 | [R-2](#r-2-a-disk-image-can-be-written-back-to-the-tablet) | A disk image can be written back to the tablet | Later | the owner: shall it be tried on a tablet, or is the copy of the files enough? |
 | [R-3](#r-3-the-way-out-of-the-setup-has-been-followed-once) | The way out of the setup has been followed once | Later | the owner: shall it be run on the tablet, and set up again afterwards? |
+| [R-24](#r-24-a-wrong-setting-is-told-in-one-line) | A wrong setting is told in one line | Later | the owner: shall it be corrected now? |
+| [R-25](#r-25-an-unexpected-error-in-a-read-of-the-screen-is-told) | An unexpected error in a read of the screen is told | Later | the owner: shall it be corrected now? |
+| [R-26](#r-26-linkjson-has-the-right-time-for-each-address) | link.json has the right time for each address | Later | the owner: shall it be corrected now? |
 | [R-4](#r-4-an-agent-sees-what-changed-between-two-pictures) | An agent sees what changed between two pictures | Later | a real change that an agent misses by eye |
 | [R-5](#r-5-the-page-shows-where-the-pen-hovers) | The page shows where the pen hovers | Later | the owner: shall it be built? |
 | [R-6](#r-6-a-tablet-on-another-network-is-found) | A tablet on another network is found | Later | the owner: shall it be built? |
@@ -59,6 +67,40 @@ none
   - tried on 28-12-2026 with uv 0.13.6 and a replay. It fails after a change of `pyproject.toml`, and works when nothing has changed
   - until then, start `serve` again after an update, or run the command as `uv run --no-sync inkboard snapshot`
 
+### R-19 probe, record and the backup check the host key as serve does
+- **Why:** `serve` never accepts an unknown host key and never changes `known_hosts`. The other three run ssh with the user's own configuration alone, so ssh can add a key to `known_hosts`, and a configuration that accepts unknown keys accepts them here too.
+- **Waits for:** the owner: shall it be corrected now?
+- **Known so far:**
+  - with ssh's own defaults, a wrong or unknown key is still refused
+  - that a key is added was seen with the ssh client of Windows and a test server on the PC. Whether the tablet offers keys to add is `not known`
+- **See:** [SECURITY.md](SECURITY.md#known-limits)
+
+### R-20 A picture or a recording stays out of every Git work tree
+- **Why:** both are handwriting. `inkboard snapshot` and the backup refuse a place inside a work tree, but look only for `.git` in the folders above it, so a work tree whose git folder lies elsewhere (`core.worktree`) is not seen.
+  `record` refuses no place at all.
+- **Waits for:** the owner: shall it be corrected now?
+- **Known so far:** the folder `recordings/` is ignored by Git only in this repository
+
+### R-21 A test fails when an important protection is gone
+- **Why:** each protection was taken out of a copy of the code, and for some of them no test failed. A later change could remove one unseen.
+- **Waits for:** the owner: shall the tests be written now?
+- **Known so far:**
+  - the most important: the host key options of the pen stream in `serve`, whether the firmware check on the tablet works, that the command for the screen only reads, that the search contacts the SSH port only on the tablet, and
+    the check of `Host` for the WebSocket
+  - no test runs the script of the page, so its export is checked by hand
+  - the guard of the tests against the network, `tests/netguard.py`, does not see `connect_ex`, `os.system` or `os.spawnl`, and no test notices when it is emptied
+  - `SECURITY.md` and the rules in the architecture document say for each claim what no test shows
+
+### R-22 A wrong read of the screen is recognised
+- **Why:** the check of a frame looks at its size and at whether every pixel is opaque. When a firmware update within 3.24 or 3.29 moves the screen in memory, other memory of the tablet's app could be shown as a picture.
+- **Waits for:** the owner: shall it be corrected before the next firmware is measured?
+- **Known so far:** tried with made-up data: a picture that is moved by whole pixels, and opaque noise, both pass
+
+### R-23 A malformed request gets an ordinary answer
+- **Why:** on Windows, a path such as `/a%22b` or a very long name gives an error 500 without the page's security headers, and puts a traceback in the console.
+- **Waits for:** the owner: shall it be corrected now?
+- **Known so far:** the answer holds a fixed text and nothing of the user's
+
 ### R-2 A disk image can be written back to the tablet
 - **Why:** the backup holds raw images of the whole storage as the last resort, and nobody has written one back. Whoever needs it has no steps to follow.
 - **Waits for:** the owner: shall it be tried on a tablet, or is the copy of the files enough?
@@ -72,6 +114,20 @@ none
 - **Waits for:** the owner: shall it be run on the tablet, and set up again afterwards?
 - **Known so far:** a command that removes the key's line from `authorized_keys` on the tablet is `not known`
 - **See:** [the runbook](docs/operations/device-setup.md#remove-the-key-login)
+
+### R-24 A wrong setting is told in one line
+- **Why:** `serve`, `probe` and `record` answer a setting that is not allowed with a long Python error, which also shows the value, such as the tablet's MAC. `inkboard snapshot` names only the setting, in one line.
+- **Waits for:** the owner: shall it be corrected now?
+
+### R-25 An unexpected error in a read of the screen is told
+- **Why:** the reader of the screen handles only the errors it knows. Any other would end the read, and the page would go on saying `Updating…`.
+- **Waits for:** the owner: shall it be corrected now?
+- **Known so far:** read in the code (`_grab_once` in `src/inkboard/services/screen.py`), and never seen
+
+### R-26 link.json has the right time for each address
+- **Why:** when one of the two addresses is saved, both get the time of that moment, so the time of the other one is wrong.
+- **Waits for:** the owner: shall it be corrected now?
+- **Known so far:** inkboard does not use the times
 
 ### R-4 An agent sees what changed between two pictures
 - **Why:** an agent that fetches the page again compares the new picture with the last one by eye. A difference of the pixels, what was added and what was
@@ -110,7 +166,9 @@ none
 ### R-9 Screen works on more firmware versions
 - **Why:** Screen reads a place in memory that was measured on 3.24 and 3.29, and refuses every other version.
 - **Waits for:** a measurement on a tablet with that firmware
-- **Known so far:** a pull request with one is welcome
+- **Known so far:**
+  - a pull request with one is welcome
+  - the code has one place in memory for all versions. When the place has moved in a new version, it first needs one for each
 - **See:** [the runbook, D7](docs/operations/device-setup.md#d7-measure-the-screen-offset-and-the-menu)
 
 ## Not planned

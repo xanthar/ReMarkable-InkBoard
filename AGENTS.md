@@ -18,7 +18,7 @@ inkboard is a live drawing board for the reMarkable 2. It reads the pen over SSH
 - Keep the [rules that always hold](docs/architecture.md#rules-that-always-hold) and the protections in [SECURITY.md](SECURITY.md). A change that must break one is a design decision, and gets an ADR.
 - Give every test of a refusal its control: it also shows that the closest legitimate case is accepted. Otherwise a refusal can pass by refusing everything.
 - Use only example values in tests and documents: MAC addresses from `00:00:5E:00:53:xx` (RFC 7042), and addresses from `192.168.1.0/24`. The repository is public.
-- Keep your own values in `.env`, your own instructions in `CLAUDE.local.md`, and planning notes and reviews in `docs/analysis/`. Git ignores all three, and CI refuses a tracked `.env`, `CLAUDE.local.md` or `*.local.md`. The code never has
+- Keep your own values in `.env`, your own instructions in `CLAUDE.local.md`, and planning notes and reviews in `docs/analysis/`. Claude Code reads `CLAUDE.local.md` right after `CLAUDE.md`. Git ignores all three, and CI refuses a tracked `CLAUDE.local.md`, `*.local.md`, or `.env` in the root folder. The code never has
   such a value as a default.
 - Record a change that a user would notice in [CHANGELOG.md](CHANGELOG.md), in the same commit.
 - Write the documents in the format of the owner's skill `doc-standards`, and run its check after a change. Without the skill,
@@ -46,7 +46,7 @@ inkboard is a live drawing board for the reMarkable 2. It reads the pen over SSH
 |---|---|
 | anything in the code | [docs/architecture.md](docs/architecture.md) |
 | the pen stream or ssh | [ADR 0001](docs/adr/0001-pen-events-over-system-ssh.md) |
-| the Screen view | [ADR 0002](docs/adr/0002-read-the-screen-from-xochitl-memory.md) |
+| the Screen view | [ADR 0002](docs/adr/0002-read-the-screen-from-xochitl-memory.md), and [ADR 0004](docs/adr/0004-a-command-pulls-the-screen.md), which changed who gets a frame |
 | USB, Wi-Fi or the search | [ADR 0003](docs/adr/0003-usb-or-wifi-link.md) |
 | `inkboard snapshot` | [ADR 0004](docs/adr/0004-a-command-pulls-the-screen.md), and [the contract](docs/driving-inkboard.md) |
 | the page, or anything that touches an exported picture | [the image export](docs/page-and-link.md#image-export), and [the check of its pixels](docs/operations/maintenance.md#prove-that-the-sketch-export-is-unchanged) |
@@ -65,6 +65,8 @@ git clone https://github.com/xanthar/ReMarkable-InkBoard.git
 Set-Location ReMarkable-InkBoard
 uv sync --locked
 ```
+
+The last one makes a virtual environment in `.venv` with exactly the versions in `uv.lock`.
 
 Run it without a tablet:
 
@@ -111,6 +113,7 @@ A pull request, also one from Dependabot, is merged on GitHub by the owner when 
   share a name in the code.
 - **A board, a view and a frame.** The page shows one of two boards, Sketch or Screen. The documents say "the Screen view", and the code says `board`. Vertical and Horizontal are the views, and portrait and landscape are the tablet's own words. The picture of the tablet's screen
   is a `frame`, and `screen` in `src/inkboard/static/app.js` is what Sketch draws on.
+- **The page keeps three choices in the browser's local storage:** `inkboard.board`, `inkboard.view` and `inkboard.copyMenu`. Another name would make every user's choice disappear.
 - **The sections of the runbook have numbers, D0 to D8.** Messages in the code, `contrib/` and `scripts/` name them, so they are never given to another section.
 
 ## Gotchas

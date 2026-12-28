@@ -3,7 +3,8 @@
 - **Status:** accepted
 - **Date:** 26-11-2026
 - **Decided by:** the owner
-- **Builds on:** [ADR 0002](0002-read-the-screen-from-xochitl-memory.md) and [ADR 0003](0003-usb-or-wifi-link.md)
+- **Replaces:** [ADR 0002](0002-read-the-screen-from-xochitl-memory.md), point 5
+- **Builds on:** [ADR 0003](0003-usb-or-wifi-link.md)
 
 ## Context
 
@@ -27,8 +28,9 @@ page's own request from the same origin. And the server never writes a frame to 
 4. It prints one line on success, and one line that starts with `snapshot:` and an exit code on failure. The error message for the screen gets a
    field `kind`, so that the command can tell a tablet that is not connected from a read that failed.
 5. It refuses an `--out` inside a git work tree.
-6. The rules in the architecture document are worded anew and none is dropped: the screen is still read only when the WebSocket asks for it. A frame is
-   served to inkboard's own page or command. It reaches the disk only through the command, at a path that the user names.
+6. The screen is read only while a page shows Screen or a command runs, and only when the WebSocket asks for it: after the pen rests, on Refresh, when Screen is chosen or the view is switched,
+   after a new connection, and when the command asks, one read at a time. A frame is served to inkboard's own page or command. It reaches the disk only through the command, at a path
+   that the user names. How the screen is read stays as ADR 0002 says.
 
 The reason is that this adds no route and no new way into the server. The WebSocket and the frame route were there, and the command
 uses them exactly as the page does. `serve` stays the only owner of the link to the tablet, the host keys and `link.json`.

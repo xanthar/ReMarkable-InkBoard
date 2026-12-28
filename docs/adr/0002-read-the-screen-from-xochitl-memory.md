@@ -1,6 +1,6 @@
 # ADR 0002: The tablet's screen is read from xochitl's memory over SSH, read-only
 
-- **Status:** accepted
+- **Status:** accepted, point 5 replaced by [ADR 0004](0004-a-command-pulls-the-screen.md)
 - **Date:** 26-10-2026
 - **Decided by:** the owner
 - **Builds on:** [ADR 0001](0001-pen-events-over-system-ssh.md)
@@ -26,8 +26,8 @@ reSnap's, and shares no code with either project.
 2. It is a second view, **Screen**, beside the view of the strokes, **Sketch**. The page receives raw RGBA over loopback.
 3. The command that runs on the tablet is fixed text and two integers. It first checks the firmware version on the tablet
    (`/usr/share/remarkable/update.conf`), and ends before it reads any memory on a version that was never measured.
-4. Every frame must have the exact size, and alpha 255 on every pixel, before it is used. An offset that has moved breaks that, so a wrong
-   read never reaches the page.
+4. Every frame must have the exact size, and alpha 255 on every pixel, before it is used. An offset that has moved breaks that, unless it has
+   moved by whole pixels and all the memory it then reads is opaque. A read that breaks it never reaches the page.
 5. The screen is read only while a page shows Screen: after the pen rests, on Refresh, when the view is switched and after a new connection,
    one read at a time.
 

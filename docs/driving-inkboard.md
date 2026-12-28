@@ -38,7 +38,7 @@ that reads the file may keep a copy in its own history.
 
 - It is written to a temporary file beside `FILE`, which is then renamed. A reader never sees half a picture.
 - A folder in the path that does not exist is created. A `FILE` that exists is replaced.
-- A `FILE` inside a git work tree is refused, because the picture is handwriting and must not be committed.
+- A `FILE` inside a git work tree is refused, because the picture is handwriting and must not be committed. A work tree whose git folder lies elsewhere (`core.worktree`) is not recognised: name another place yourself.
 
 ## The line on success
 

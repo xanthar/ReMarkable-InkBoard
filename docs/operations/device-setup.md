@@ -54,7 +54,7 @@ Every change on the tablet is a step that somebody takes on purpose. No script o
 | Chip `… no Wi-Fi or Ethernet network to search` | the PC has no physical adapter with a private address: only the USB cable, or no network at all | connect the PC to the tablet's network, or plug the cable in |
 | Chip `<address>: SSH refused - SSH over Wi-Fi may be off on the tablet`, or `tablet found at <address> but SSH over Wi-Fi is off` | the marker file is gone, after `rm-ssh-over-wlan off` or a reset | [D3b](#d3b-turn-on-ssh-over-wi-fi) |
 | `ssh root@10.11.99.1` asks for a password | the key belongs to the entry `remarkable` | use `ssh remarkable` |
-| `Permission denied (publickey)` | the key is not in `authorized_keys` on the tablet, or another key is used | `ssh -G remarkable` shows which key is used. Then do [D3](#d3-log-in-with-a-key) again |
+| `Permission denied (publickey,password)` over USB, or `Permission denied (publickey)` over Wi-Fi | the key is not in `authorized_keys` on the tablet, or another key is used | `ssh -G remarkable` shows which key is used. Then do [D3](#d3-log-in-with-a-key) again |
 | `no matching host key type found. Their offer: ssh-rsa` | an old SSH server on an older firmware | add the two `ssh-rsa` settings, to the entry `remarkable` only. See [D2](#d2-log-in-for-the-first-time) |
 | `[Errno 10048]`, address in use | another program on the PC uses port 8000 | `Get-NetTCPConnection -LocalPort 8000 -State Listen` shows which. Or run `uv run inkboard serve --port 8010` |
 
@@ -227,7 +227,7 @@ none for the update itself. This procedure adapts the PC and the tablet to it. S
 3. Store the new key:
 
    ```powershell
-   C:\Windows\System32\OpenSSH\ssh.exe -o StrictHostKeyChecking=accept-new remarkable "echo ok"
+   C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes -o StrictHostKeyChecking=accept-new remarkable "echo ok"
    ```
 
    **Check:** it prints `ok`.
@@ -240,7 +240,7 @@ none for the update itself. This procedure adapts the PC and the tablet to it. S
 
 | You see | Do this |
 |---|---|
-| `Permission denied (publickey)` | the reset or the update has removed your key from the tablet. Do [D3](#d3-log-in-with-a-key) again |
+| `Permission denied (publickey,password)` | the reset or the update has removed your key from the tablet. Do [D3](#d3-log-in-with-a-key) again |
 | anything else | [Start here](#start-here) |
 
 ### The way back
@@ -302,7 +302,13 @@ Get-NetAdapter | Where-Object InterfaceDescription -like '*RNDIS*'
 - **Needs:** the USB cable, and the root password, which the tablet shows near the bottom of **Menu → Settings → Help → Copyrights and licenses**
 - **Last run:** not known
 
-Accept the host key when you are asked. It is stored under the name `remarkable`, and every later connection is checked against it:
+If this PC has been used with a tablet before, and the tablet is new or has been reset, forget the old host key first. Otherwise ssh stops with `REMOTE HOST IDENTIFICATION HAS CHANGED`:
+
+```powershell
+C:\Windows\System32\OpenSSH\ssh-keygen.exe -R remarkable
+```
+
+Then log in, and accept the host key when you are asked. It is stored under the name `remarkable`, and every later connection is checked against it:
 
 ```powershell
 C:\Windows\System32\OpenSSH\ssh.exe -o HostKeyAlias=remarkable root@10.11.99.1 "uname -a; cat /proc/bus/input/devices"
@@ -361,7 +367,7 @@ handwriting.
 
 ### Steps
 
-1. Make the key. `''` is an empty argument in PowerShell 7.3 and later:
+1. Make the key. `''` is an empty argument in PowerShell 7.3 and later. If the first command asks `Overwrite (y/n)?`, the key is there from before: answer `n`, and use it:
 
    ```powershell
    C:\Windows\System32\OpenSSH\ssh-keygen.exe -t ed25519 -N '' -f $env:USERPROFILE\.ssh\id_ed25519_remarkable -C inkboard
@@ -415,7 +421,7 @@ handwriting.
 
 | You see | Do this |
 |---|---|
-| `Permission denied (publickey)` | see with `ssh -G remarkable` which key is used, and repeat step 2 |
+| `Permission denied (publickey,password)` | see with `ssh -G remarkable` which key is used, and repeat step 2 |
 | anything else | [Start here](#start-here) |
 
 ### The way back
@@ -475,9 +481,9 @@ handwriting.
    ```
 
    **Check:** it shows an address on the same network as the PC. That is `<tablet address>`.
-4. **Stop:** this opens port 22 on every Wi-Fi that the tablet joins. Go on only when the check of step 2 was right, or the root password works over Wi-Fi.
+4. **Stop:** this opens port 22 on every Wi-Fi that the tablet joins. Go on only when the check of step 2 was right. If it was not, anybody on such a network could try the root password.
    **It changes the tablet:** the command makes the marker file `/home/root/.config/remarkable/rm_enable_ssh_wifi_marker` and starts
-   `dropbear-wlan.socket` again, which listens on `wlan0` only while the marker is there:
+   `dropbear-wlan.socket` again, which listens on `wlan0` only while the marker is there. Without `on` or `off`, `rm-ssh-over-wlan` only prints its help:
 
    ```powershell
    C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'rm-ssh-over-wlan on'
@@ -733,7 +739,8 @@ Everything here only reads the tablet.
    **Check:** the layout is `portrait-open`. The icons fit only at the true offset, which matters when the opaque run is longer than one frame.
 4. Run it again with the toolbar closed, and both ways in landscape mode.
    **Check:** the layouts are `portrait-closed`, `landscape-open` and `landscape-closed`.
-5. Add the version to `SUPPORTED_FIRMWARE` in `src/inkboard/services/screen.py`, and change `FRAME_OFFSET` if it moved. If a layout was not recognised, the icons have changed: take
+5. Add the version to `SUPPORTED_FIRMWARE` in `src/inkboard/services/screen.py`. **If the offset has moved,** note that there is one `FRAME_OFFSET` for every version in that list, so a new value makes the
+   others read the wrong place. For your own use, change it and list only your version. For everybody, the code first needs an offset for each version: open an issue with what you measured. If a layout was not recognised, the icons have changed: take
    the new masks of 40 × 40 from the frame, with `icon_mask(frame, x, y).hex()` in full, into `MASKS`.
 6. Bring the tests in `tests/test_screen.py` along, and run [the checks](../../AGENTS.md#commands).
 
@@ -745,7 +752,8 @@ Everything here only reads the tablet.
 
 | You see | Do this |
 |---|---|
-| `no all-opaque frame near the old offset` | stop. The memory layout has changed, and this script cannot find the new place. Open an issue with the version |
+| `bytes read 0`, also when the next line says that the memory layout changed | nothing was read: the tablet sleeps, or ssh failed. Wake it, see that `ssh remarkable "echo ok"` works, and run the script again |
+| `no all-opaque frame near the old offset`, and bytes were read | stop. The memory layout has changed, and this script cannot find the new place. Open an issue with the version |
 | `NOT RECOGNISED`, and the offset is the one in the code | the icons have changed, or a pop-up lies over the toolbar. Close it and run the script again, and then take new masks as step 5 says |
 | anything else | leave the version out. Screen then refuses it, and Sketch goes on |
 
@@ -894,7 +902,8 @@ C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'rm -r /tmp/rest
    C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'systemctl daemon-reload'
    ```
 
-4. Delete inkboard's remembered address, [`link.json`](../page-and-link.md#where-the-address-is-kept).
+4. Make inkboard stop trying Wi-Fi: stop `serve`, put a `#` in front of `INKBOARD_TABLET_MAC` and `INKBOARD_WIFI_ADDRESSES` in `.env`, and delete [`link.json`](../page-and-link.md#where-the-address-is-kept).
+   The file comes back when the tablet reports its Wi-Fi address over the cable. That does no harm: the port is closed.
 
 ### Verify
 

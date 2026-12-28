@@ -36,7 +36,7 @@ host entry in `~/.ssh/config` as it is written, which is the USB cable. `snapsho
 | `snapshot` | `--timeout` | `30` | how many seconds to wait for a picture |
 | `snapshot` | `--turn` | `auto` | `auto`, `none` or `cw` |
 | `record` | `--seconds` | `15` | how long to record |
-| `record` | `--out` | `recordings/<time>.bin` | the file to write. Git ignores `recordings/`, because a recording is handwriting |
+| `record` | `--out` | `recordings/<time>.bin` | the file to write, from the folder you start it in. A recording is handwriting. Git ignores `recordings/` in this repository, and in no other |
 | `probe` | `--wait` | `20` | how many seconds to wait for pen data when the record size is measured |
 | `probe` | `--tap-timeout` | `30` | how many seconds to wait for each tap on a corner |
 | `demo` | `--out` | required | the file to write |
@@ -68,7 +68,10 @@ Put the ones you need in a file named `.env` in the folder you start inkboard in
 | `INKBOARD_ORIENTATION` | `swap_xy,flip_y` | how the raw pen axes map onto the portrait page |
 | `INKBOARD_BATCH_MS` | `16` | how many milliseconds points are gathered before they are sent to the page, 4 to 100 |
 | `INKBOARD_PORT` | `8000` | the port of the page, 1024 to 65535. The server always binds to `127.0.0.1` |
-| `INKBOARD_WIFI_ADDRESSES` | empty | Wi-Fi addresses to try, separated by commas. Private LAN addresses only, at most 16 |
+| `INKBOARD_WIFI_ADDRESSES` | empty | Wi-Fi addresses to try, separated by commas. Private IPv4 addresses on the LAN only, at most 16 |
 | `INKBOARD_TABLET_MAC` | none | the address of your tablet's Wi-Fi network card. Without it, inkboard never searches your network |
+
+A value that is not allowed stops `serve`, `probe` and `record` with a long Python error and exit code 1. Its last lines name the setting and what is wrong with it. Hide your values before you share it:
+it can show what you wrote. `inkboard snapshot` names only the setting, in one line.
 
 `uv run inkboard probe` measures the three pen settings on your tablet.

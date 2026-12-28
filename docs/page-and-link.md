@@ -46,7 +46,7 @@ server keeps trying by itself. The strokes come back a few seconds after the tab
   are not part of the pen stream.
 - The text beside the chip says `Updating…`, the time of the picture, or the error. After an error, the last picture stays and is dimmed.
 - **Copy menu** is off by default. Copy image and Save PNG then paint the tablet's toolbar white, so that an AI sees only your page.
-  inkboard knows the toolbar by its icons, open or closed, in portrait and landscape, for the right-handed layout. When it cannot tell
+  When you tick it, the toolbar is part of every later picture until you untick it, because the browser remembers the choice. inkboard knows the toolbar by its icons, open or closed, in portrait and landscape, for the right-handed layout. When it cannot tell
   where the menu is, it keeps the menu, and the notice says `menu kept`. That happens with a pop-up, in the file library, and with the
   left-handed layout.
 - A hidden browser tab stops asking for pictures, and asks again when it is shown.
@@ -97,8 +97,8 @@ recognised, because there is no Copy menu to tick. And the picture is turned by 
 `--turn auto` turns a `landscape-*` layout clockwise and leaves an `unknown` one, and `--turn none` or `--turn cw` decides it.
 
 The file is an 8-bit RGB PNG without alpha, because every pixel of a frame is opaque, and it holds only the parts IHDR, IDAT and IEND.
-`tests/test_pull.py` holds the SHA-256 of the page's own Save PNG of the test card, so that a change on either side that alters the
-pixels is seen.
+`tests/test_pull.py` holds the SHA-256 of the page's own Save PNG of the test card, so that a change in the command that alters the
+pixels is seen. A change in the page is not, and is [checked by hand](operations/maintenance.md).
 
 ## USB and Wi-Fi
 
@@ -109,7 +109,7 @@ Before every connection, inkboard tries these in order:
    worked. Both are kept in a small file, `link.json`, and only private LAN addresses are accepted.
 3. **The addresses in `INKBOARD_WIFI_ADDRESSES`,** in order.
 4. **A search** of your PC's own network for the tablet's network card, only when you have set `INKBOARD_TABLET_MAC`. It takes several
-   seconds on a typical home network. When Windows already knows the tablet, the answer comes at once.
+   seconds on a typical home network. When Windows already knows the tablet and it is awake, the answer comes at once.
 
 **On a new network, plug the cable in once.** The tablet then reports its Wi-Fi address, and inkboard uses it the next time the cable
 is out.
@@ -127,7 +127,7 @@ one that a VPN carries, and a search that found nothing are named there too.
 - It is off until you set your tablet's MAC, and then it runs only on Windows. Set it only on networks that you own or may scan.
 - It covers the private networks of your PC's physical adapters, up to 1,022 addresses in each (a `/22`). It leaves out a network that
   your VPN carries, and does not run while the cable is in.
-- It first reads which network cards Windows already knows, which sends nothing. Only when the tablet is not among them does it send one
+- It first reads which network cards Windows already knows, which sends nothing. Only when the tablet is not among them, or does not answer there, for instance because it sleeps, does it send one
   empty UDP packet to each address, so that Windows learns their network cards.
 - It contacts the SSH port only on a device whose network card is your tablet's.
 - It runs once when the tablet is lost, then after 5 and 15 minutes, and then once an hour until the tablet is back. A sleeping tablet
@@ -140,4 +140,5 @@ one that a VPN carries, and a search that found nothing are named there too.
 | Windows | `%LOCALAPPDATA%\inkboard\` |
 | any other | `$XDG_STATE_HOME/inkboard/`, or `~/.local/state/inkboard/` when that is not set |
 
-It holds up to two addresses and when each was saved. Delete it to make inkboard forget them.
+It holds up to two addresses, with a time for each. To make inkboard forget them, stop `serve` and delete the file. It is
+written again the next time the tablet is connected, over USB too, while it is on Wi-Fi.
