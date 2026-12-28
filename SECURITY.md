@@ -11,7 +11,7 @@ remove it without a red test.
 - **The page stays on your PC.** The server binds to `127.0.0.1`, because the page carries handwriting and has no login. Proven by `tests/test_cli_device.py`. There is no option to bind anywhere else. No test shows that.
 - **Another website in the same browser can neither read your strokes nor start a read of the screen.** The WebSocket accepts only the page's own origins, `http://127.0.0.1:<port>` and
   `http://localhost:<port>`, and a missing origin is refused. A request with any other `Host` header is refused, against DNS rebinding. Proven by `tests/test_app.py` and
-  `tests/test_live_server.py`. No test shows that the `Host` is checked for the WebSocket too, that the origins `null` and `https` are refused, or that the origins are fixed at the start and never taken from the request.
+  `tests/test_live_server.py`. No test shows that the `Host` is checked for the WebSocket too, that the origin `null` and the page's own addresses with `https://` are refused, or that the origins are fixed at the start and never taken from the request.
 - **The page runs under a strict Content Security Policy, and cannot be put in a frame on another site.** Proven by `tests/test_live_server.py`, for the policy being there and for the framing. No test shows how strict the rest of it is. Some refusals and errors, such as for a
   malformed path, do not carry these headers. They hold a fixed text and nothing of yours.
 - **The frame of the screen is given only to inkboard's own page or command.** `GET /api/v1/screen/frame` refuses a browser request that comes from another site or is not a fetch, is never

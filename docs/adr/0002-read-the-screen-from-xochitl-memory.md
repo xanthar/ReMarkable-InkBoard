@@ -1,6 +1,6 @@
 # ADR 0002: The tablet's screen is read from xochitl's memory over SSH, read-only
 
-- **Status:** accepted, point 5 and "served only to the page's own request" replaced by [ADR 0004](0004-a-command-pulls-the-screen.md)
+- **Status:** accepted, point 5, and when a frame is held and who is given it (under Consequences), replaced by [ADR 0004](0004-a-command-pulls-the-screen.md)
 - **Date:** 26-10-2026
 - **Decided by:** the owner
 - **Builds on:** [ADR 0001](0001-pen-events-over-system-ssh.md)

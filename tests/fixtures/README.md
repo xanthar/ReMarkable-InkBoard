@@ -7,7 +7,7 @@
 
 The Screen export has no image fixture: the test card is synthetic, so `tests/test_pull.py` pins
 only the SHA-256 of the page's own Save PNG of it (`PAGE_TEST_CARD_RGBA_SHA256`).
-`docs/operations/maintenance.md`, "Take the hash of the Screen export again", says how.
+`docs/operations/maintenance.md`, "Check or renew the hash of the Screen export", says how.
 
 Raw captures of your own drawing go to `recordings/`, which git ignores: they are handwriting.
 Test data never uses real device identifiers or networks: MAC addresses come from the

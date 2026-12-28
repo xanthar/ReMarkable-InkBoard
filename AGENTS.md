@@ -49,7 +49,7 @@ inkboard is a live drawing board for the reMarkable 2. It reads the pen over SSH
 | the Screen view | [ADR 0002](docs/adr/0002-read-the-screen-from-xochitl-memory.md), and [ADR 0004](docs/adr/0004-a-command-pulls-the-screen.md), which changed who gets a frame |
 | USB, Wi-Fi or the search | [ADR 0003](docs/adr/0003-usb-or-wifi-link.md) |
 | `inkboard snapshot` | [ADR 0004](docs/adr/0004-a-command-pulls-the-screen.md), and [the contract](docs/driving-inkboard.md) |
-| the page, or anything that touches an exported picture | [the image export](docs/page-and-link.md#image-export), and [the check of its pixels](docs/operations/maintenance.md#prove-that-the-sketch-export-is-unchanged) |
+| the page, or anything that touches an exported picture | [the image export](docs/page-and-link.md#image-export), and the checks of its pixels, for [Sketch](docs/operations/maintenance.md#prove-that-the-sketch-export-is-unchanged) and for [Screen](docs/operations/maintenance.md#check-or-renew-the-hash-of-the-screen-export) |
 | a message that the user sees | [Start here in the runbook](docs/operations/device-setup.md#start-here), which quotes it |
 | a new firmware version | [D7 in the runbook](docs/operations/device-setup.md#d7-measure-the-screen-offset-and-the-menu) |
 | the sample recordings | `tests/fixtures/README.md`, and [D5 in the runbook](docs/operations/device-setup.md#d5-record-the-sample-for-the-tests) |

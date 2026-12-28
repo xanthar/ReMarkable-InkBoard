@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 26-11-2026
 - **Decided by:** the owner
-- **Replaces:** [ADR 0002](0002-read-the-screen-from-xochitl-memory.md), point 5, and who is given a frame, under its Consequences
+- **Replaces:** [ADR 0002](0002-read-the-screen-from-xochitl-memory.md), point 5, and when a frame is held and who is given it, under its Consequences
 - **Builds on:** [ADR 0003](0003-usb-or-wifi-link.md)
 
 ## Context
@@ -49,7 +49,7 @@ uses them exactly as the page does. `serve` stays the only owner of the link to 
 
 - **Nothing new can be reached.** The check of the `Origin` is a defence against other websites in the browser, and not a login. Since 0.1.0,
   any program on the PC could send that header, start a read and fetch the frame. What is new is that a command that comes with inkboard uses that way.
-- **A frame now reaches the disk,** at the path that the user names and nowhere else. The server still writes nothing. The temporary file is
+- **The command writes a frame to the disk,** at the path that the user names and nowhere else. The server still writes nothing. The temporary file is
   made for its owner only on Linux and macOS, has the rights of its folder on Windows, and is removed when anything fails.
 - **Every open page sees the frame of the command.** Messages about the screen go to every client, so a page in the Screen view shows the frame that the command
   asked for, and any page fetches it once.

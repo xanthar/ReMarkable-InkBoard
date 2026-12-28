@@ -12,4 +12,4 @@ Closes #
 - [ ] New behaviour has tests, and every refusal test has its control
 - [ ] Test data uses example values only (no real MAC, address, path or handwriting)
 - [ ] Documentation and CHANGELOG.md are updated
-- [ ] For a change to the page: the Sketch export check in docs/operations/maintenance.md still gives the same hashes
+- [ ] For a change to the page: the checks of the Sketch and the Screen export in docs/operations/maintenance.md still give the same hashes

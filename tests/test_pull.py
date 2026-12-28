@@ -612,8 +612,8 @@ def test_the_websockets_logger_would_talk_at_debug(caplog: pytest.LogCaptureFixt
 
 
 # SHA-256 of the RGBA pixels of the page's own Save PNG of the replay test card (frame 1, Vertical,
-# Copy menu off), taken as docs/operations/maintenance.md, "Take the hash of the Screen export
-# again", says. The command writes the same pixels without alpha; the happy-path test ties the two.
+# Copy menu off), taken as docs/operations/maintenance.md, "Check or renew the hash of the Screen
+# export", says. The command writes the same pixels without alpha; the happy-path test ties the two.
 PAGE_TEST_CARD_RGBA_SHA256 = "4a0bdf194e6367d3bdf852658a3415dacddd17281f5c809458a768a8919828e4"  # gitleaks:allow
 
 

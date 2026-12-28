@@ -19,8 +19,8 @@ drawn, shown or written.
 
 | You see, or want to | It means | Do this |
 |---|---|---|
-| `test_the_painted_test_card_matches_the_page_export` fails | the pixels of `inkboard snapshot` or of the test card have changed. That is a fault, unless it was the purpose. The test does not see a change in the page | find the change first. If it was intended, make the same change in the page, and then [take the hash of the Screen export again](#take-the-hash-of-the-screen-export-again) |
-| Change the page's script, style or drawing | an exported picture can change in ways that no unit test sees | [Prove that the Sketch export is unchanged](#prove-that-the-sketch-export-is-unchanged), and do steps 1 to 3 of [the hash of the Screen export](#take-the-hash-of-the-screen-export-again): it must still be the one in `tests/test_pull.py` |
+| `test_the_painted_test_card_matches_the_page_export` fails | the pixels of `inkboard snapshot` or of the test card have changed. That is a fault, unless it was the purpose. The test does not see a change in the page | find the change first. If it was intended, [take the hash of the Screen export again](#check-or-renew-the-hash-of-the-screen-export). When it was the painting in the command that changed, make the same change in the page before that |
+| Change the page's script, style or drawing | an exported picture can change in ways that no unit test sees | [Prove that the Sketch export is unchanged](#prove-that-the-sketch-export-is-unchanged), and [check the hash of the Screen export](#check-or-renew-the-hash-of-the-screen-export) |
 | Replace a picture in the README | | [Take a new screenshot](#take-a-new-screenshot) |
 | Release a version | | [Make a release](#make-a-release) |
 | A released version has a fault | | [Make a release](#make-a-release) with the correction, and the next number. A tag that is out is not moved |
@@ -30,7 +30,7 @@ drawn, shown or written.
 - **Severity:** planned. Before a change to the page is merged
 - **Duration:** a few minutes
 - **Needs:** a clone, and Chrome or Edge
-- **Last run:** not known
+- **Last run:** 28-12-2026, passed. A script did the steps in an Edge without a window
 
 ### When to use it
 
@@ -48,7 +48,7 @@ drawn, shown or written.
    uv run inkboard serve --source replay --replay tests\fixtures\rm2-sample.bin --speed 0 --port 8010
    ```
 
-2. Open <http://127.0.0.1:8010>, load it again with Ctrl+Shift+R, and wait until it says `11 strokes`. Do not go on before the replay has finished: a page that connects while it runs can get a few points twice.
+2. Open <http://127.0.0.1:8010>, load it again with Ctrl+Shift+R, choose **Sketch**, and wait until it says `11 strokes`. Do not go on before the replay has finished: a page that connects while it runs can get a few points twice.
 3. Run this in the console of the browser, once in Vertical and once in Horizontal:
 
    ```js
@@ -84,36 +84,40 @@ drawn, shown or written.
 
 none. It changes nothing in the repository. To take a new baseline, remove the keys `export.vertical` and `export.horizontal` from the browser's local storage.
 
-## Take the hash of the Screen export again
+## Check or renew the hash of the Screen export
 
-- **Severity:** planned
+- **Severity:** planned. Before a change to the page is merged
 - **Duration:** a few minutes
 - **Needs:** a clone, and Chrome or Edge
-- **Last run:** not known
+- **Last run:** 28-12-2026, passed as a check. A script did steps 1 to 3 in an Edge without a window and with an empty profile
 
 ### When to use it
 
-- You have changed anything in the page, and want to see that its Screen export is the same. Do steps 1 to 3, and compare. They cover Vertical only, so look at a picture in Horizontal too.
-- You have changed the test card, the painting of the menu or the page's Screen export on purpose. `PAGE_TEST_CARD_RGBA_SHA256` in `tests/test_pull.py` is the SHA-256 of the pixels in the page's own Save PNG of the test card. It ties
-  `inkboard snapshot` to the page.
+- **To check:** you have changed anything in `src/inkboard/static/`, and the Screen export shall stay the same.
+- **To renew:** you have changed the test card, the painting of the menu or the page's Screen export on purpose.
+
+`PAGE_TEST_CARD_RGBA_SHA256` in `tests/test_pull.py` is the SHA-256 of the pixels in the page's own Save PNG of the test card. It ties `inkboard snapshot` to the page. It covers Vertical only, so look at a picture in Horizontal
+afterwards.
 
 ### Steps
 
-1. Start a new replay without `--loop`, so that the test card is frame 1:
+1. Close every page that shows inkboard, and every private window. The test card changes with each picture that is fetched, and the hash belongs to the first. Then start a new replay without `--loop`:
 
    ```powershell
    uv run inkboard serve --source replay --replay tests\fixtures\rm2-sample.bin --speed 0 --port 8010
    ```
 
-2. Open <http://127.0.0.1:8010>, wait until it says `11 strokes`, switch to **Screen**, keep **Vertical**, and leave **Copy menu** off.
+2. Open <http://127.0.0.1:8010> in a new private window, which has no old script and no remembered choices. It opens in **Sketch** and **Vertical**, with **Copy menu** off. Wait until it says `11 strokes`, and choose **Screen** once.
+   Do not press Refresh, change the view or load the page again before the hash is taken. If you did, start again from step 1.
 3. Run the script from [Prove that the Sketch export is unchanged](#prove-that-the-sketch-export-is-unchanged) in the console, without its three lines that name `key` or `localStorage`, and with the last line of the `try` block replaced by
    `return { w: bmp.width, h: bmp.height, hash: h };`.
    **Check:** it reports `w: 1404, h: 1872`.
-4. Only when the change was on purpose, put the hash in `PAGE_TEST_CARD_RGBA_SHA256`, and say in the commit or the pull request why it changed.
+4. Only to renew it: put the hash in `PAGE_TEST_CARD_RGBA_SHA256`, and say in the commit or the pull request why it changed.
 
 ### Verify
 
-- `uv run pytest -q tests/test_pull.py` passes. That also shows that the command writes the same pixels as the page.
+- **After a check:** the hash is the one in `PAGE_TEST_CARD_RGBA_SHA256`. If it is not, the page's export has changed: correct the page, and leave the constant. The tests do not tell you, because they never run the page.
+- **After a renewal:** `uv run pytest -q tests/test_pull.py` passes. That also shows that the command writes the same pixels as the page.
 
 ### The way back
 
@@ -239,4 +243,4 @@ none. It changes nothing in the repository. To take a new baseline, remove the k
 
 ### The way back
 
-Until the merge in step 6, go back with `git switch main`, and delete the branch with `git branch -D release/<VERSION>`, and on GitHub too when it was pushed. After it, `main` is corrected with a new commit. After step 7, the version stays out: correct it in the next one, and mark the old one `[YANKED]` in the changelog when nobody should use it.
+Before the commit in step 4, first undo the changes with `git restore pyproject.toml uv.lock CHANGELOG.md`, and each other document that you corrected. Until the merge in step 6, go back with `git switch main`, and delete the branch with `git branch -D release/<VERSION>`, and on GitHub too when it was pushed. After it, `main` is corrected with a new commit. After step 7, the version stays out: correct it in the next one, and mark the old one `[YANKED]` in the changelog when nobody should use it.

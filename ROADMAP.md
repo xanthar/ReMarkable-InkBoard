@@ -104,7 +104,7 @@ none
 - **Waits for:** the owner: shall it be corrected now?
 - **Known so far:**
   - the answer holds a fixed text and nothing of the user's
-  - the refusal of a WebSocket with a foreign `Host`, and the web server's own error 400, lack the headers too
+  - the refusal of a WebSocket with a foreign `Host` or `Origin`, and the web server's own error 400, lack the headers too
 
 ### R-2 A disk image can be written back to the tablet
 - **Why:** the backup holds raw images of the whole storage as the last resort, and nobody has written one back. Whoever needs it has no steps to follow.

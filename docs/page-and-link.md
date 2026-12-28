@@ -98,7 +98,7 @@ recognised, because there is no Copy menu to tick. And the picture is turned by 
 
 The file is an 8-bit RGB PNG without alpha, because every pixel of a frame is opaque, and it holds only the parts IHDR, IDAT and IEND.
 `tests/test_pull.py` holds the SHA-256 of the page's own Save PNG of the test card, so that a change in the command that alters the
-pixels is seen. A change in the page is not, and is [checked by hand](operations/maintenance.md#take-the-hash-of-the-screen-export-again).
+pixels is seen. A change in the page is not, and is [checked by hand](operations/maintenance.md#check-or-renew-the-hash-of-the-screen-export).
 
 ## USB and Wi-Fi
 
