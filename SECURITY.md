@@ -59,7 +59,7 @@ remove it without a red test.
 - **A firmware update turns passwords over Wi-Fi on again,** until the unit file is [installed again](docs/operations/device-setup.md#after-a-tablet-firmware-update).
 - **A recording is handwriting too.** `record` writes to `recordings/` in the folder where you start it. Git ignores that folder in this repository, and nowhere else. `record` does not refuse any place.
 - **A backup of the tablet holds secrets,** such as Wi-Fi passwords, cloud tokens and SSH host keys, and every notebook. `scripts/tablet_backup.py` makes the folder readable by its owner only on Linux and macOS. On Windows, it
-  has the rights of the folder you choose. The script refuses a place inside a git repository, with the same exception as a snapshot. Keep the backup on your own storage.
+  has the rights of the folder you choose, which is normally in your user profile. The script refuses a place inside a git repository, with the same exception as a snapshot. Keep the backup on your PC.
 
 ## Reporting a security problem
 

@@ -24,7 +24,7 @@ passphrase, so it must never be offered to such a device, and the pen stream mus
       `link.json`, which takes private LAN addresses only
    3. `INKBOARD_WIFI_ADDRESSES`, in order
    4. a search of the PC's own networks for the tablet's MAC, only when the user has set it in `INKBOARD_TABLET_MAC`. No MAC is a
-      default, so a new installation searches nothing
+      default, so a new installation sends nothing on the network
 3. **Every connection proves that the address is the tablet.** inkboard connects to the entry `remarkable` with
    `-o HostName=<address> -o HostKeyAlias=remarkable -o StrictHostKeyChecking=yes -o CheckHostIP=no -o UpdateHostKeys=no` in its own
    command line. A wrong host key ends ssh before the user is authenticated, so the key is never offered. That was seen with `-v`. Such a

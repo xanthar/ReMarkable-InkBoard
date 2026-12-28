@@ -93,6 +93,7 @@ gitleaks git . --config .gitleaks.toml --redact --no-banner
 - The tests need no tablet and no network. `tests/fake_device.py` stands in for ssh, a real recording fixes the decoder and the orientation, and `tests/netguard.py` fails a test of the link or the search that reaches the network
   with `connect` or `sendto`, or starts a process with `subprocess`. It does not see other ways ([R-21](ROADMAP.md#r-21-a-test-fails-when-an-important-protection-is-gone)). The tests never read your `.env`: `tests/conftest.py` clears every `INKBOARD_*` variable.
 - `ruff format --check .` also reads the Python blocks in Markdown files, such as the script in the runbook, so a change to a document alone can fail it. `uv run ruff format .` corrects them.
+- mypy runs in strict mode, set in `pyproject.toml`.
 - CI also runs the tests on Windows, osv-scanner on `uv.lock`, and CodeQL on `main` and pull requests.
 - `.public-audit-allow` lists the exceptions for the owner's check for private values, such as the tablet's USB address. Add a line only for a value that is the same for everybody. The owner's public contact address is the one exception.
 

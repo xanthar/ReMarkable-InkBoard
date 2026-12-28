@@ -483,7 +483,7 @@ handwriting.
    **Check:** it shows an address on the same network as the PC. That is `<tablet address>`.
 4. **Stop:** this opens port 22 on every Wi-Fi that the tablet joins. Go on only when the check of step 2 was right. If it was not, anybody on such a network could try the root password.
    **It changes the tablet:** the command makes the marker file `/home/root/.config/remarkable/rm_enable_ssh_wifi_marker` and starts
-   `dropbear-wlan.socket` again, which listens on `wlan0` only while the marker is there. Without `on` or `off`, `rm-ssh-over-wlan` only prints its help:
+   `dropbear-wlan.socket` again, which listens on `wlan0` only (`BindToDevice=wlan0`), and only while the marker is there. The command is `/usr/bin/rm-ssh-over-wlan` on the tablet. Without `on` or `off`, it only prints its help:
 
    ```powershell
    C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'rm-ssh-over-wlan on'
@@ -776,11 +776,12 @@ Everything here only reads the tablet.
 
 ### When to use it
 
-- Before D3b, and before anything is written on the tablet outside `/tmp`. One backup covers the changes of one sitting. A change on a later day gets a new one.
+- Before D3b, and before anything is written on the tablet outside `/tmp`. One backup covers the changes of one sitting. A change on a later day gets a new one. The one exception is
+  [after a firmware update](#after-a-tablet-firmware-update), where SSH over Wi-Fi is turned off before the backup.
 
 ### Before you start
 
-- **A backup holds secrets,** such as Wi-Fi passwords, cloud tokens and SSH host keys, **and every notebook.** Keep it on your own storage. Never sync it, share it or commit it.
+- **A backup holds secrets,** such as Wi-Fi passwords, cloud tokens and SSH host keys, **and every notebook.** Keep it on your PC. Never sync it, share it or commit it.
 
 ### Steps
 
