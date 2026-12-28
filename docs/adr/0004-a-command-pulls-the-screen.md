@@ -1,80 +1,60 @@
-# ADR 0004 — A command pulls the Screen view as a PNG, as a client of `serve`
+# ADR 0004: A command saves the Screen view as a PNG, as a client of `serve`
 
 - **Status:** accepted
-- **Date:** 2026-11-26
-- **Decided by:** the maintainer
+- **Date:** 26-11-2026
+- **Decided by:** the owner
+- **Builds on:** [ADR 0002](0002-read-the-screen-from-xochitl-memory.md) and [ADR 0003](0003-usb-or-wifi-link.md)
 
 ## Context
 
-inkboard is for handing a hand-drawn page to an AI agent. Until 0.1.0 that meant Copy image or
-Save PNG in the page, and pasting the image into the agent's chat. An agent that can run a command
-should be able to fetch the current page itself, as often as the user redraws, without the page
-open and without copy and paste. The image must be the one the page exports from the Screen view
-(ADR 0002): the tablet's own screen, with the menu painted white and a landscape page turned
-upright.
+inkboard is for handing a page that is drawn by hand to an AI agent. Until 0.1.0, that meant Copy image or Save PNG on the page, and pasting the image
+into the agent's chat. An agent that can run a command should be able to fetch the current page itself, as often as the user redraws,
+without the page open and without copy and paste. The image must be the one that the page exports from the Screen view: the tablet's
+own screen, with the menu painted white and a landscape page turned upright.
 
-Until now the code kept these rules: a grab starts only from the Origin-checked WebSocket, a frame
-is served only to the page's own same-origin fetch, and a frame is never written to disk by the
-server.
-
-Options considered:
-
-1. **A command that is a local client of a running `serve`**: it connects to the page's own
-   WebSocket with the page's origin, asks for the Screen view, fetches the frame once from
-   `GET /api/v1/screen/frame`, and encodes the PNG itself.
-2. A new server route that grabs and returns a PNG in one request.
-3. A command that asks an open page to export its image.
-4. A command that reads the tablet over SSH by itself, without `serve`.
+The code kept these rules until then: the screen is read only when the WebSocket, whose Origin is checked, asks for it. A frame is served only to the
+page's own request from the same origin. And the server never writes a frame to disk.
 
 ## Decision
 
-Option 1: `inkboard snapshot --out FILE`.
+1. **`inkboard snapshot --out FILE` is a local client of a running `serve`.** It connects to `ws://127.0.0.1:<port>/api/v1/ws` with
+   `Origin: http://127.0.0.1:<port>` and sends `screen on`. It takes a frame only after an `updating` that reached it, so the frame was
+   grabbed after it connected. A `ready` from a grab that was already running is answered with one `refresh`.
+2. It fetches the frame once from `GET /api/v1/screen/frame`, checks its size, its number and its headers, sends `screen off`, and closes the
+   connection before it encodes anything.
+3. It paints the menu white, turns a `landscape-*` frame a quarter turn clockwise, as the page's Horizontal view does, and writes an 8-bit RGB PNG with only
+   IHDR, IDAT and IEND, through a temporary file beside the target and one rename. The encoder is `zlib` from the standard library.
+4. It prints one line on success, and one line that starts with `snapshot:` and an exit code on failure. The error message for the screen gets a
+   field `kind`, so that the command can tell a tablet that is not connected from a read that failed.
+5. It refuses an `--out` inside a git work tree.
+6. The rules in the architecture document are worded anew and none is dropped: the screen is still read only when the WebSocket asks for it. A frame is
+   served to inkboard's own page or command. It reaches the disk only through the command, at a path that the user names.
 
-- It connects to `ws://127.0.0.1:<port>/api/v1/ws` with `Origin: http://127.0.0.1:<port>`, sends
-  `screen on`, and takes a frame only after an `updating` that reached it, so the frame was grabbed
-  after it connected; a `ready` from a grab already running is answered with one `refresh`.
-- It fetches the frame once, checks its size, its number and its headers, sends `screen off` and
-  closes the connection before it encodes anything.
-- It paints the menu areas white, turns a `landscape-*` frame a quarter turn clockwise (as the
-  page's Horizontal view), and writes an 8-bit RGB PNG with only IHDR, IDAT and IEND, through a
-  temporary file beside the target and one rename. The encoder is the standard library's `zlib`.
-- It prints one line on success and one `snapshot:` line with an exit code on failure (README,
-  "`inkboard snapshot` for scripts and agents"). The screen error message gains a `kind` field so
-  the command can tell a tablet that is not connected from a failed grab.
-- It refuses an `--out` inside a git work tree.
+The reason is that this adds no route and no new way into the server. The WebSocket and the frame route were there, and the command
+uses them exactly as the page does. `serve` stays the only owner of the link to the tablet, the host keys and `link.json`.
 
-## Reasons
+## Options considered
 
-- Option 1 adds no new route and no new way into the server: the WebSocket and the frame route
-  already exist, and the command uses them exactly as the page does. `serve` stays the one owner
-  of the tablet link, the host keys and `link.json` (ADR 0003).
-- Option 2 adds a request with a side effect (a grab on the tablet) and an image encoder to the
-  server; ADR 0002 rejected encoding on the server for the same reason. The frame route keeps its
-  "no side effect" rule.
-- Option 3 needs an open page and a channel from the server to that page's export code.
-- Option 4 duplicates the link choice, the host-key handling and `link.json`, which would then
-  have two writers.
+- **A new route that reads the screen and returns a PNG in one request.** Rejected: a request would then have a side effect, a read on the
+  tablet, and the server would need an image encoder, which ADR 0002 rejected for the same reason. The frame route keeps its rule of no side
+  effect.
+- **A command that asks an open page to export its image.** Rejected: it needs an open page, and a way from the server to the export code of that
+  page.
+- **A command that reads the tablet over SSH by itself, without `serve`.** Rejected: it repeats the choice of link, the handling of host keys and
+  `link.json`, which would then have two writers.
 
 ## Consequences
 
-- **No new reachability.** The `Origin` check is a defence against other websites in the browser,
-  not an authentication: since 0.1.0 any program on the PC could send that header, start a grab and
-  fetch the frame (SECURITY.md, Known limits). What is new is that a shipped command uses that
-  path.
-- **A frame now reaches the disk**, at the path the user names and nowhere else. The server still
-  writes nothing. The temporary file is created owner-only and removed on any failure.
-- **Every open page sees the command's frame.** Screen messages go to every client, so a page in
-  the Screen view shows the frame the command asked for, and any page fetches it once.
-- **The command's grab is at once**, even while the pen is down; the page's own grabs wait for the
-  pen to rest. A pull in the middle of a stroke shows the stroke so far.
-- **An error line can carry ssh's own last line**, which may name the tablet's address, into
-  whatever runs the command (an agent's transcript, for example).
-- **The source label** (`usb`, `wifi`, `test-card`) is the last link any status named during the
-  run. During a link switch it can name the link the grab did not use; `test-card` appears only
-  when no link was seen, which is a replay.
-- **An older `serve`** sends no `kind`; the command then reports every grab error as exit 5.
-  Restart `serve` after updating inkboard.
-- The rules in `docs/architecture.md` are reworded, not dropped: a grab still starts only from the
-  Origin-checked WebSocket; a frame is served to inkboard's own page or command; it reaches the
-  disk only through the command, at a path the user names.
-- ADR 0002 stays in force for how the screen is read.
+- **Nothing new can be reached.** The check of the `Origin` is a defence against other websites in the browser, and not a login. Since 0.1.0,
+  any program on the PC could send that header, start a read and fetch the frame. What is new is that a command that comes with inkboard uses that way.
+- **A frame now reaches the disk,** at the path that the user names and nowhere else. The server still writes nothing. The temporary file is
+  made for its owner only on Linux and macOS, has the rights of its folder on Windows, and is removed when anything fails.
+- **Every open page sees the frame of the command.** Messages about the screen go to every client, so a page in the Screen view shows the frame that the command
+  asked for, and any page fetches it once.
+- **The command reads at once,** also while the pen is down. What the page reads by itself waits until the pen rests, and its Refresh reads at once too. A picture that is taken in the
+  middle of a stroke shows the stroke so far.
+- **An error line can carry ssh's own last line,** which may name the tablet's address, into whatever runs the command, such as an agent's
+  history.
+- **The name of the source** (`usb`, `wifi`, `test-card`) is the last link that any status named during the run. While the link switches, it can name
+  the one that the read did not use. `test-card` appears only when no link was seen, which is a replay.
+- **An older `serve`** sends no `kind`, and the command then gives exit code 5 for every read that fails. `serve` is started again after inkboard is updated.
