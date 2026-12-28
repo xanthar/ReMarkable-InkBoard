@@ -29,7 +29,8 @@ page's own request from the same origin. And the server never writes a frame to 
    field `kind`, so that the command can tell a tablet that is not connected from a read that failed.
 5. It refuses an `--out` inside a git work tree.
 6. The screen is read only while a page shows Screen or a command runs, and only when the WebSocket asks for it: after the pen rests, on Refresh, when Screen is chosen or the view is switched,
-   after a new connection, and when the command asks, one read at a time. A frame is served to inkboard's own page or command. The server writes it to no disk. It reaches one only when the user saves it on the
+   after a new connection, and when the command asks, one read at a time. The server holds a frame in memory only while a page shows Screen or a command runs, and serves it
+   to inkboard's own page or command. It writes it to no disk. It reaches one only when the user saves it on the
    page, or through the command, at the path that the user names. How the screen is read stays as ADR 0002 says.
 
 The reason is that this adds no route and no new way into the server. The WebSocket and the frame route were there, and the command

@@ -107,16 +107,18 @@ afterwards.
    uv run inkboard serve --source replay --replay tests\fixtures\rm2-sample.bin --speed 0 --port 8010
    ```
 
-2. Open <http://127.0.0.1:8010> in a new private window, which has no old script and no remembered choices. It opens in **Sketch** and **Vertical**, with **Copy menu** off. Wait until it says `11 strokes`, and choose **Screen** once.
-   Do not press Refresh, change the view or load the page again before the hash is taken. If you did, start again from step 1.
+2. Open <http://127.0.0.1:8010> in a new private window, which has no old script and no remembered choices. It opens in **Sketch** and **Vertical**, with **Copy menu** off. Wait until it says `11 strokes`. Open the console, and have the script of step 3 ready on
+   the clipboard. Then choose **Screen** once. Until the hash is taken, do not press Refresh, change the view, load the page again, go to another tab, or minimise or cover the window: a page that is hidden and shown again
+   fetches a new picture. If it happened, start again from step 1.
 3. Run the script from [Prove that the Sketch export is unchanged](#prove-that-the-sketch-export-is-unchanged) in the console, without its three lines that name `key` or `localStorage`, and with the last line of the `try` block replaced by
    `return { w: bmp.width, h: bmp.height, hash: h };`.
    **Check:** it reports `w: 1404, h: 1872`.
-4. Only to renew it: put the hash in `PAGE_TEST_CARD_RGBA_SHA256`, and say in the commit or the pull request why it changed.
+4. Only to renew it: put the hash in `PAGE_TEST_CARD_RGBA_SHA256`, and say in the commit or the pull request why it changed. When the page's export was changed, make the same change in `src/inkboard/services/pull.py`, which writes the
+   picture for the command.
 
 ### Verify
 
-- **After a check:** the hash is the one in `PAGE_TEST_CARD_RGBA_SHA256`. If it is not, the page's export has changed: correct the page, and leave the constant. The tests do not tell you, because they never run the page.
+- **After a check:** the hash is the one in `PAGE_TEST_CARD_RGBA_SHA256`. If it is not, do it once more from step 1. If it still is not, the page's export has changed: correct the page, and leave the constant. The tests do not tell you, because they never run the page.
 - **After a renewal:** `uv run pytest -q tests/test_pull.py` passes. That also shows that the command writes the same pixels as the page.
 
 ### The way back
@@ -243,4 +245,4 @@ afterwards.
 
 ### The way back
 
-Before the commit in step 4, first undo the changes with `git restore pyproject.toml uv.lock CHANGELOG.md`, and each other document that you corrected. Until the merge in step 6, go back with `git switch main`, and delete the branch with `git branch -D release/<VERSION>`, and on GitHub too when it was pushed. After it, `main` is corrected with a new commit. After step 7, the version stays out: correct it in the next one, and mark the old one `[YANKED]` in the changelog when nobody should use it.
+Before the commit in step 4, first undo the changes with `git restore --staged --worktree pyproject.toml uv.lock CHANGELOG.md`, and each other document that you corrected. Until the merge in step 6, go back with `git switch main`, and delete the branch with `git branch -D release/<VERSION>`, and on GitHub too when it was pushed. After it, `main` is corrected with a new commit. After step 7, the version stays out: correct it in the next one, and mark the old one `[YANKED]` in the changelog when nobody should use it.
