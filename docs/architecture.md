@@ -1,216 +1,145 @@
 # Architecture
 
-inkboard is a small Python service (FastAPI, run by uvicorn) and one static page. The service reads
-the reMarkable 2's pen over SSH, turns the raw input records into strokes, and sends them to the
-page over a WebSocket; on demand it also reads one frame of the tablet's screen and serves it to
-the page, or to the `inkboard snapshot` command, which saves it as a PNG for an agent. This document describes how the pieces fit, the exact export formats, and the rules the
-code keeps. The decisions behind them are in [docs/adr/](adr/).
+inkboard is a small Python service (FastAPI, run by uvicorn) and one static page, on the user's own PC. It reads the pen of a reMarkable 2 over SSH, turns the raw records into strokes and sends them to the page. When asked, it also reads one frame of the tablet's screen,
+for the page or for the command `inkboard snapshot`. It calls the PC's own SSH client and nothing on the internet. The user's browser calls it, and so does an agent through the command.
 
-## Data flow
+## The whole
 
-```
-TabletLink.resolve() before every connection -> Route(usb 10.11.99.1 | wifi <ip>) or Unreachable
-  order: USB (route check + port 22) -> link.json (reported, last ok) -> INKBOARD_WIFI_ADDRESSES
-         -> discovery.find_tablet (only with INKBOARD_TABLET_MAC set: neighbour cache, UDP touch
-            per address, MAC match, port 22)
-  watcher thread, every 1 s: does 10.11.99.1 route over the USB adapter? (local, nothing sent)
-         cable out on USB -> SshSource.switch(); cable in on Wi-Fi -> 2 checks + ssh echo -> switch
-rM2 /dev/input/event1 --ssh [-o HostName=<ip> -o HostKeyAlias=remarkable
-                             -o StrictHostKeyChecking=yes ...] remarkable
-     "echo inkboard-ready >&2; ip -4 -o addr show wlan0 >&2 2>/dev/null; exec dd bs=N if=DEV 2>/dev/null"-->
-  SshSource (threads): stdout unbuffered -> EventDecoder -> list[InputEvent]
-                       stderr -> marker = "connected" (link.connected); wlan0 line = the
-                       tablet's Wi-Fi address (link.json); other lines = status detail
-  -> Hub (asyncio): StrokeBuilder, page state, orientation -> page units, batching,
-                    bounded queue per browser tab (1000; on overflow the tab is closed with 1013
-                    and reconnects to a fresh snapshot); any status but connected ends the stroke
-  -> WebSocket /api/v1/ws -> static/app.js canvas (incremental drawing, Vertical/Horizontal view,
-                             image export: Copy image / Save PNG, drawn again off-screen)
-ReplaySource (recorded file) is the drop-in for offline use and tests.
+Every arrow points the way the data goes. Notice that all contact with the tablet goes through the PC's ssh, over one link that the service chooses, and that the command gets its picture from the service and never from the tablet.
 
-Screen view (only while a client shows it: a page, or the snapshot command):
-  Hub pen down / up + reconnect -> ScreenService (asyncio): pen-up + 0.5 s, Refresh, subscribe,
-       view turn -> one grab at a time in a worker thread
-  -> SshGrabber: ssh [address options of link.current] remarkable
-                 "<firmware gate>; dd frame from /proc/<xochitl>/mem | gzip -1"
-  -> decode: size + alpha check, BGRA -> RGBA, menu layout from the tablet's own icons
-  -> WebSocket "screen updating", then "screen ready n" or "screen error" (kind + detail), to
-     every client -> page fetches GET /api/v1/screen/frame (raw RGBA, no-store)
-TestCardGrabber (synthetic frame) stands in for the tablet in replay mode and tests.
+```mermaid
+flowchart LR
+    accTitle: inkboard between the tablet, the browser and an agent
+    accDescr: The tablet's pen and screen reach the service on the PC through ssh. The service gives strokes and frames to the page in the browser, and frames to the snapshot command, which writes a PNG file.
 
-inkboard snapshot --out FILE (ADR 0004), a client of a running serve:
-  WebSocket with the page's origin -> "screen on" -> waits for an "updating" that reached it, then
-  "ready n" (a ready without one: one "refresh") -> GET /api/v1/screen/frame once -> "screen off",
-  close -> menu painted white, landscape turned clockwise -> RGB PNG, temp file + rename -> FILE
+    subgraph tablet["reMarkable 2"]
+        direction TB
+        pen["Pen device"]
+        xochitl["Screen in the memory of xochitl"]
+    end
+    subgraph pc["The user's PC"]
+        direction LR
+        ssh["ssh, over USB or Wi-Fi"]
+        subgraph serve["inkboard serve"]
+            direction TB
+            source["Pen source"]
+            hub["Hub"]
+            screen["Screen reader"]
+        end
+        page["Page in the browser"]
+        command["inkboard snapshot"]
+        file[("PNG file")]
+    end
+
+    pen --> ssh
+    xochitl --> ssh
+    ssh --> source
+    ssh --> screen
+    source --> hub
+    hub --> page
+    screen --> page
+    screen --> command
+    command --> file
 ```
 
-The `kind` on a screen error is one of the fixed `ScreenError` identifiers: `no_link`, `timeout`,
-`ssh`, `ssh_missing`, `firmware`, `no_xochitl`, `no_map`, `read`, `size`, `not_image`.
+The link between them, USB or Wi-Fi, is chosen by a part of `serve` that is not in the picture.
 
-## Modules
+## Parts
 
-| Module | Role |
+### The service
+
+- **Commands** (`src/inkboard/cli.py`): `serve`, `snapshot`, `record`, `probe` and `demo`. `serve` always binds to `127.0.0.1`.
+- **Web app** (`src/inkboard/app.py`): the WebSocket, the route for a frame, the health addresses and the static files, with the checks of `Host`, `Origin` and Fetch Metadata and the security headers in front of them.
+- **Pen source** (`src/inkboard/services/sources.py`): keeps one ssh process running that streams the pen device, and starts it again when it ends. It also builds every ssh command line. A replay of a recording takes its place without a tablet.
+- **Link** (`src/inkboard/services/link.py`): chooses USB or Wi-Fi before every connection, watches the cable, remembers the tablet's address in `link.json`, and decides when the network may be searched. It only offers a place to try: ssh proves that it is the
+  tablet.
+- **Search** (`src/inkboard/services/discovery.py`): finds the tablet by its MAC on the PC's own networks, on Windows only.
+- **Strokes** (`src/inkboard/services/events.py`, `src/inkboard/services/strokes.py`, `src/inkboard/services/geometry.py`): decode the raw records, make strokes of them, and turn the digitizer's units into those of an upright page. Hovering is ignored.
+- **Hub** (`src/inkboard/services/hub.py`): holds the strokes of the page, defines the messages of the WebSocket, and sends each one to every client. It tells the screen reader when the pen goes down and up.
+- **Screen reader** (`src/inkboard/services/screen.py`): decides when to read, reads one frame over ssh, checks it, and recognises the tablet's menu by its icons. It keeps the newest frame in memory only while somebody shows Screen. In a replay, a synthetic test card
+  takes the place of the tablet.
+
+### Around it
+
+- **Page** (`src/inkboard/static/`): draws the strokes and the frame, and makes the exported picture. It loads nothing from the internet.
+- **Snapshot** (`src/inkboard/services/pull.py`): a client of a running `serve`. It asks for a new frame the way the page does, and turns it into a PNG file itself, with the standard library.
+- **Backup** (`scripts/tablet_backup.py`): copies the tablet's whole storage and verifies it. It is not part of the package, and uses the same ssh settings.
+- **Unit file for the tablet** (`contrib/`): turns passwords off for SSH over Wi-Fi. A person installs it.
+
+Settings (`src/inkboard/core/config.py`) are special in one way: the host and the pen device end up in an ssh command line, so both are held to strict patterns.
+
+## What it needs from where it runs
+
+- An OpenSSH client, and a host entry with a key that works without a question. [The runbook](operations/device-setup.md) sets both up.
+- A reMarkable 2 with root SSH. Screen also needs a firmware version that was measured.
+- A folder for `link.json`, in the user's own profile. There is no database and no other state: the strokes live in memory, and are gone when `serve` stops.
+
+## How the main flows run
+
+### A stroke is drawn
+
+1. `serve` starts the pen source, which asks the link for a route before every connection: [USB first, then the known Wi-Fi addresses, then the search](page-and-link.md#usb-and-wi-fi).
+2. ssh runs a fixed command on the tablet. It writes a marker to stderr, then the tablet's own Wi-Fi address, and then becomes `dd` on the pen device. The marker means "connected", the address goes to `link.json`, and any other line on stderr becomes the status on the page.
+3. One thread reads the raw records and decodes them, and hands them over to the asyncio loop.
+4. The hub makes strokes of them, turns them upright, gathers points for `INKBOARD_BATCH_MS` and sends them over the WebSocket. The page draws only what is new.
+5. When the connection ends, the hub ends the open stroke, so that nothing joins it to the next one. The pen source waits 1, 2 and then 3 seconds and tries again. When the cable goes in or out, the link's watcher ends the connection on purpose, and there is no
+   wait.
+6. A browser tab that falls more than 1,000 messages behind is closed with code 1013. It connects again and gets the whole page.
+
+### The screen is shown
+
+1. A client sends `screen on` over the WebSocket. The reader takes a frame at once, half a second after each time the pen lifts, on Refresh, and when the pen stream connects again. It never begins because the pen went up while the pen is down again, and takes one frame at a time.
+2. One ssh run, on the link that the pen stream uses, checks the firmware on the tablet, copies one frame out of the app's memory, and compresses it.
+3. The frame is accepted only with the exact size and full opacity on every pixel. Its colours are put in order, and the layout of the menu is recognised.
+4. Every client gets `screen updating`, and then `screen ready` with the number of the frame, or `screen error` with a text and a `kind`: `no_link`, `timeout`, `ssh`, `ssh_missing`, `firmware`, `no_xochitl`, `no_map`, `read`, `size` or `not_image`.
+5. The page fetches the frame from `GET /api/v1/screen/frame` and draws it. When the last client leaves Screen, the frame is dropped.
+
+### A command saves the screen
+
+1. `inkboard snapshot` connects to the WebSocket with the page's origin and sends `screen on`.
+2. It waits for a `screen updating` and then a `screen ready`, so that the frame was read after it asked. A `ready` without an `updating` before it is from an older read, and is answered with one `refresh`.
+3. It fetches the frame once, sends `screen off` and closes the connection.
+4. It paints the menu white, turns a landscape page clockwise, and writes a PNG through a temporary file. [The contract](driving-inkboard.md) has its line and exit codes.
+
+## Rules that always hold
+
+A change that must break one of these is a design decision with an ADR of its own.
+
+- **Pen sources run in threads, and never as subprocesses of asyncio.** A Selector loop on Windows cannot start them. They hand over with `call_soon_threadsafe`, through `Hub.callbacks`. Tested by `tests/test_hub.py`, not seen to fail. No test shows that a source is not
+  started by asyncio.
+- **Both loops of a WebSocket, for sending and receiving, run in one anyio task group.** Plain asyncio tasks take no part in how Starlette cancels, and broke the shutdown. No test shows it.
+- **The types of the static files are set in `src/inkboard/app.py`.** It looks superfluous. Windows can say that `.js` is `text/plain`, and with `nosniff` the browser then refuses the script. Tested by `tests/test_app.py`, not seen to fail.
+- **ssh never gets a terminal (`-t`).** One would change bytes in the stream. No test shows it.
+- **The text of the screen command has no `"`, `\`, `%` or line break.** Windows would change it on the way to ssh. Tested by `tests/test_screen.py`, not seen to fail.
+- **The firmware is checked on the tablet before any memory is read,** because the place in memory is a measurement for each version. Tested by `tests/test_screen.py`, not seen to fail.
+- **A frame that fails its checks never reaches the page.** The place in memory can move, and the page would then show, or an agent get, something that is not the screen. Tested by `tests/test_screen.py`, not seen to fail.
+- **The Sketch export is made in the page, and the Screen export in the page or in the command,** never in the server, which has no image library. `tests/test_pull.py` ties the pixels of the command to those of the page. Tested by `tests/test_pull.py`, not seen to
+  fail.
+- **An error is logged without local variables.** `rich` comes in with the development tools, and structlog then prints every local variable of an error, also a frame or a list of points. So `src/inkboard/core/logging.py` sets `plain_traceback`. Tested by
+  `tests/test_logging.py`, not seen to fail.
+- **A search that stops at a limit says so on the page.** Otherwise the user would believe that the tablet is not there. Tested by `tests/test_discovery.py`, not seen to fail.
+- **`tests/fixtures/demo.bin` is generated and never edited.** Tested by `tests/test_cli.py`, not seen to fail.
+
+What protects against people or programs that should not get in is in [SECURITY.md](../SECURITY.md).
+
+## Good to know
+
+- **A tablet that sleeps does not answer,** over USB or Wi-Fi. While it sleeps on the cable, the PC keeps its cable address, so the watcher cannot see that it sleeps. The pen stream's own connection does.
+- **With the cable out, Windows sends traffic for `10.11.99.1` to the LAN.** A TCP check of the USB address would then leave the PC, so the watcher asks only the PC's routing table, and sends nothing.
+- **Windows tells of a refused connection only after about 2 seconds,** because it tries twice more. The check of a port therefore waits 3. A shorter wait would make "SSH is off" look like "no answer".
+- **A `dd` can live on the tablet after its connection.** It sees a closed pipe only when it writes, so it ends when the pen next moves, and later when the connection broke while the tablet slept. Several readers can read the pen device at once, so it does no harm.
+- **The SSH client of Windows cannot share a connection,** so each read of the screen opens a new one. That is about 0.5 of the 0.85 seconds that it takes.
+- **The place of the screen in memory belongs to a firmware version.** It moved from 3.23 to 3.24.
+- **What is special for Windows is tried there:** the ssh client in System32, the process group of the ssh processes, the text of the screen command, the types of the static files, the reads of the search, and the slow refusal. CI runs the tests on Windows and Linux, and
+  on Linux they meet fakes. They have also run with a real tablet on Windows.
+
+## Documentation
+
+| Looking for | Read |
 |---|---|
-| `core/config.py` | `INKBOARD_*` settings from the environment and a local `.env`: host and device patterns, `wifi_addresses` (private LAN only, at most 16), `tablet_mac` (no default) |
-| `core/logging.py` | structlog: handwriting and frame keys dropped, plain tracebacks without locals |
-| `services/events.py` | `input_event` records (16 or 24 bytes), partial-read buffering, misalignment check |
-| `services/strokes.py` | touch-bounded strokes, hover ignored, `SYN_DROPPED` recovery, `lost()` when the reader is replaced |
-| `services/geometry.py` | raw digitizer units to the normalised portrait page (`Orientation` swap/flip) |
-| `services/sources.py` | `SshSource` (route per attempt, `switch`), `ReplaySource`, `read_raw`; `Route`, `ssh_base_argv` (host-key options with an address), `pen_stream_argv`, `Runner` (tracked children); status and backoff |
-| `services/link.py` | `TabletLink`: the connection order, the cable watcher, host-key rejections, the search schedule, `link.json` |
-| `services/discovery.py` | the search: physical subnets (PowerShell), the neighbour cache (`arp -a`), UDP touch, VPN check, `SearchResult` texts |
-| `services/hub.py` | page state, the wire protocol (pydantic models; client messages `clear` and `screen`), fan-out; pen and reconnect hooks for the Screen view |
-| `services/screen.py` | the Screen view: remote command and firmware gate, `SshGrabber`, frame check and decode, menu `LAYOUTS` with the icon masks, `TestCardGrabber`, `ScreenService` (when to grab) |
-| `services/pull.py` | `inkboard snapshot`: the WebSocket client, the frame fetch and its checks, menu paint, the clockwise turn, the PNG encoder (standard library), the atomic write, the exit codes |
-| `services/probe.py`, `cli.py` | `probe` measurements; the `serve`, `snapshot`, `demo`, `record` and `probe` commands |
-| `app.py` | `create_app()`, security middleware, the WebSocket, the frame route, static files |
-| `static/app.js` | the page: Sketch and Screen boards, the stroke model, one drawing path for the screen and the image export, frame fetch and drawing, Vertical/Horizontal view, Copy image / Save PNG per board, Copy menu, status chip, Clear |
-| `scripts/tablet_backup.py` | the full verified tablet backup and its one-file restore test (runbook D8); not part of the package |
-
-## Naming
-
-The tablet is in **portrait** or **landscape** mode (reMarkable's own words); the page has a
-**Vertical** and a **Horizontal** view to match. The page shows one of two **boards**, **Sketch** or
-**Screen** (the documentation says "the Sketch view" and "the Screen view"; the code says `board`,
-stored as `inkboard.board`; the view and the Copy menu choice are `inkboard.view` and
-`inkboard.copyMenu` in the browser's local storage). The tablet's screen image is a **frame** in
-code (`frame*` names); in `app.js`, `screen` is the Sketch drawing target and keeps that meaning.
-The WebSocket message `snapshot` is the full page state sent on connect; the **command**
-`inkboard snapshot` is something else: it saves the Screen view as a PNG (module `pull.py`, so the
-two never share a name in code). What a user hands to an agent is the **image export** (the buttons
-**Copy image** and **Save PNG**, or the command).
-
-## Image export
-
-Copy image and Save PNG export the board that is showing.
-
-### Sketch
-
-The page draws the strokes again on an off-screen canvas. The numbers live in `static/app.js`
-(`EXPORT_SHORT`, `EXPORT_LONG`, `PEN_WIDTH`, `MIN_FACTOR`) and `static/styles.css`
-(`--export-ink`, `--export-paper`).
-
-| Item | Value |
-|---|---|
-| Size | 1404 × 1872 px in Vertical, 1872 × 1404 px in Horizontal (the rM2 screen) |
-| Colours | ink `#111111` on opaque `#ffffff`, the paper painted behind the ink last, so an eraser wipe stays white |
-| Line width | `max(0.6, short side × 0.0035 × (0.25 + 0.75 × pressure))` px, round caps and joins; a stroke's first point is a dot |
-| Horizontal | the portrait page turned a quarter turn clockwise (`HORIZONTAL_CLOCKWISE`) |
-| Area | the full sheet, no margin, no crop |
-| Eraser strokes | not drawn |
-| File name | `inkboard-YYYY-MM-DD-HHMMSS.png`, local time |
-
-### Screen
-
-The frame as the tablet shows it. The numbers live in `services/screen.py` (`FRAME_*`,
-`FRAME_OFFSET`, `SUPPORTED_FIRMWARE`, `LAYOUTS`, `MASKS`) and `static/app.js` (`FRAME_W`,
-`FRAME_H`).
-
-| Item | Value |
-|---|---|
-| Source | 1404 × 1872 BGRA from xochitl's memory: the map after `/dev/fb0` in `/proc/<pid>/maps`, + 2,629,640 bytes (measured on firmware 3.24.0.149 and 3.29.0.153) |
-| Firmware gate | on the tablet, before any read: `update.conf` must say 3.24.x or 3.29.x, else exit 5 |
-| Check | exactly 10,513,152 bytes and alpha 255 on every pixel, else nothing reaches the page |
-| Size | 1404 × 1872 px in Vertical, 1872 × 1404 px in Horizontal (turned clockwise, as Sketch) |
-| Colours | the tablet's own pixels (colour on 3.29), opaque |
-| Menu | Copy menu off (default): the recognised layout's menu areas are painted white before turning; an unrecognised layout keeps the menu and the notice says so |
-| Layouts | `portrait-open`, `portrait-closed`, `landscape-open`, `landscape-closed`, told apart by 40 × 40 icon masks (round toolbar button, close X) at fixed boxes; right-handed toolbar |
-| File name | `inkboard-screen-YYYY-MM-DD-HHMMSS.png`, local time |
-
-### The snapshot command
-
-`inkboard snapshot` writes the same pixels as the page's Screen export, with two differences: the
-menu is always painted white (there is no Copy menu option), and the turn follows the tablet's
-layout instead of the page's view (`--turn auto`: a `landscape-*` layout is turned clockwise, an
-`unknown` one is not; `--turn none|cw` overrides). The file is an 8-bit RGB PNG (no alpha; every
-frame pixel is opaque) with only IHDR, IDAT and IEND, written where `--out` says.
-`tests/test_pull.py` pins the SHA-256 of the page's own Save PNG of the replay test card, so a
-change on either side that alters the pixels fails a test.
-
-## Rules the code keeps
-
-These hold for every change; a change that needs to break one is a design decision with its own
-ADR.
-
-- **Bind is fixed at 127.0.0.1.** The page carries handwriting and has no login; there is no option
-  to bind elsewhere.
-- **The WebSocket accepts only `http://127.0.0.1:<port>` and `http://localhost:<port>` origins**,
-  fixed at start-up and never derived from the request; a missing Origin is refused.
-  TrustedHostMiddleware refuses any other Host (DNS rebinding).
-- **No handwriting in logs.** `core/logging.drop_handwriting` strips coordinate and pressure keys;
-  logs carry ids, counts, network addresses and ssh's own messages, never points or frames. Raw
-  captures go to the git-ignored `recordings/`; the only committed device data is a deliberately
-  non-personal fixture.
-- **The SSH argv is built in code from validated settings** (`ssh_host`, `pen_device` patterns):
-  never a free-form command setting, never `shell=True`, never `-t`/`-tt` (a pty corrupts the
-  binary stream).
-- **Every connection to an address carries the host-key options** (`sources.ssh_base_argv`):
-  `-o HostName=<ip> -o HostKeyAlias=<ssh_host> -o StrictHostKeyChecking=yes -o CheckHostIP=no
-  -o UpdateHostKeys=no`, the address an `IPv4Address` (Wi-Fi candidates private LAN only). A wrong
-  key stops ssh before the login key is offered; inkboard never writes `known_hosts`. Without an
-  address the argv is the alias as written (probe, record, the runbook).
-- **The Wi-Fi search is opt-in, quiet and bounded** (`services/discovery.py`): only with a tablet
-  MAC set; private subnets of physical adapters only, up to /22, none routed into a VPN, never
-  while the USB route is up; one UDP datagram per address, port 22 only on the tablet's MAC; once
-  per lost episode, then after 5 and 15 minutes, then hourly until the tablet is back. A limit
-  that stops it is said on the chip, never cut short silently.
-- **Sources run in threads, never as asyncio subprocesses**: a Selector loop on Windows cannot
-  start subprocesses. The thread-to-loop hand-off is `call_soon_threadsafe` via `Hub.callbacks`.
-- **The WebSocket handler runs its send and receive loops in one anyio task group**: plain asyncio
-  tasks do not take part in Starlette's cancellation and broke shutdown.
-- **Static content types are pinned** in `app.py`: Windows can map `.js` to `text/plain`, and with
-  `nosniff` the browser then refuses the script.
-- **The Sketch export is made in the page**, and the page never logs strokes, blobs or image data;
-  a failure shows the error name only. The Screen export is made in the page or in the snapshot
-  command, never in the server; the command never logs, and an unexpected failure prints its type
-  name only.
-- **The screen is only read.** One grab is one SSH run whose remote text is fixed in code plus two
-  integers (no `"`, `\`, `%` or newline, so Windows argv quoting cannot change it); the firmware
-  gate runs on the tablet before any memory is read; nothing is installed on the tablet for it.
-- **A frame is handwriting-grade**: never logged (`frame`, `rgba`, `bgra`, `raw` are dropped keys;
-  tracebacks are plain, without locals), never written to disk by the server (only the snapshot
-  command writes one, at the path the user names and never inside a git work tree), dropped when
-  the last client leaves the Screen view, and served only by `GET /api/v1/screen/frame` with
-  `Cache-Control: no-store`, `Cross-Origin-Resource-Policy: same-origin`, 403 when Fetch Metadata
-  names another site or a non-fetch destination (a request without those headers, such as `curl`,
-  is allowed, since only this machine can reach the port; the snapshot command fetches that way),
-  and no side effect: a grab starts only from the Origin-checked WebSocket, used by the page and the
-  command (ADR 0004).
-- **Tracebacks stay plain, by requirement.** When `rich` is installed (it is, through the dev
-  tools), structlog's default console renderer prints every local variable in a traceback, so a
-  frame or a list of points held in a local would reach the console. `core/logging.py` therefore
-  pins `exception_formatter=structlog.dev.plain_traceback`, and `tests/test_logging.py` checks that
-  the traceback prints while a local value does not.
-- **`demo.bin` is generated, never edited**: `uv run inkboard demo --out tests/fixtures/demo.bin`;
-  a test fails when it drifts from the generator.
-
-## Windows-specific paths
-
-The System32 `ssh.exe`, `CREATE_NEW_PROCESS_GROUP` for the ssh children (a new session elsewhere),
-the screen command surviving Windows argv quoting, the registry MIME mapping, the search's
-PowerShell `Get-NetAdapter -Physical` read and `arp.exe -a`, and the 2 s delay before Windows
-reports a refused connection are proven on Windows by the test suite (which CI also runs on
-`windows-latest`) and on a real tablet. The Linux CI exercises them through fakes:
-`tests/netguard.py` refuses any real network use or child process in the link and search tests.
-
-## Behaviour worth knowing
-
-- **An asleep tablet does not answer** over USB or Wi-Fi. A running server reconnects by itself
-  when it wakes. While it sleeps on the cable the PC keeps its cable address, so the cable watcher
-  cannot see sleep; the pen stream's own connection does.
-- **With the cable out, Windows routes `10.11.99.1` over the LAN**, so a TCP check of the USB
-  address would leave the PC. The cable watcher therefore asks the routing table only (UDP
-  `connect` plus `getsockname`, nothing sent).
-- **Windows reports a refused TCP connection only after about 2 s** (two SYN retries), so the port
-  check waits 3 s; a shorter wait would make "SSH off" look like "no answer". After a replug,
-  Windows can take up to about 30 s to bring the cable network back.
-- **A `dd` can outlive its connection on the tablet.** `dd` notices a closed pipe only when it
-  writes, so after a stop it exits on the next pen movement; a connection that broke while the
-  tablet slept stays open on the tablet until its TCP stack gives up. It is harmless: several
-  readers can read the pen device at once.
-- **The Windows OpenSSH client has no connection sharing**, so each screen grab opens a new SSH
-  connection: about 0.5 s of the roughly 0.85 s a grab takes.
-- **The screen offset is per firmware.** It was found by measurement and moved once already
-  (3.23 to 3.24). `/etc/os-release` `VERSION_ID` is the OS image, not the firmware; the firmware is
-  `REMARKABLE_RELEASE_VERSION` in `/usr/share/remarkable/update.conf`.
-- **busybox on the tablet**: `pidof` has no `-s`; shell arithmetic is 64-bit.
+| Why it is built this way | [docs/adr/](adr/) |
+| What the page does, the exact export, and the order of the links | [page-and-link.md](page-and-link.md) |
+| Commands, options and settings | [cli.md](cli.md) |
+| The contract of `inkboard snapshot` | [driving-inkboard.md](driving-inkboard.md) |
+| Setup, faults, backup and measuring a firmware | [operations/device-setup.md](operations/device-setup.md) |
+| Checks of the export, and a release | [operations/maintenance.md](operations/maintenance.md) |

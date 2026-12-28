@@ -1,90 +1,330 @@
-# Device setup (reMarkable 2)
+# Runbook: the tablet and its link to the PC
 
-This runbook sets up a reMarkable 2 and a Windows PC for inkboard, and repeats the setup after a
-factory reset, on a new PC or on a new tablet. Every command is PowerShell 7.3 or later. The
-sections are numbered D0–D8, and inkboard's own messages refer to them (for example "see
-docs/operations/device-setup.md, D3b").
+- **Status:** draft
+- **Last verified:** never
+- **Runs on:** a reMarkable 2 and the Windows PC that runs inkboard
+- **See:** [architecture](../architecture.md), [the page and the link](../page-and-link.md), [ADR 0002](../adr/0002-read-the-screen-from-xochitl-memory.md), [ADR 0003](../adr/0003-usb-or-wifi-link.md), and [maintenance.md](maintenance.md) for work on inkboard itself
 
-Two rules run through it:
+This runbook sets up a reMarkable 2 and a Windows PC for inkboard, finds and repairs faults, and says what to do after a firmware
+update, a factory reset, on a new PC and with a new tablet. The one thing to know first: **take a full, verified backup
+([D8](#d8-back-up-the-whole-tablet)) before any change on the tablet after D3.** The setup sections have the numbers D0 to D8, because the
+messages of inkboard name them.
 
-- **Every change on the tablet is a deliberate step you take yourself**, never something a script
-  does on its own: the commands that write to the tablet are marked as such.
-- **Take a full verified backup (D8) before any change on the tablet after D3.** D3 only appends
-  your key to `authorized_keys` (the Rollback removes it), and the backup script logs in with that
-  key, so D8 comes right after D3 and before D3b.
+## Roles
 
-Use the Windows OpenSSH client for every step (`C:\Windows\System32\OpenSSH\…`): Git's ssh is often
-also on PATH, and it behaves differently.
+| Role | Does |
+|---|---|
+| Owner of the tablet | says yes to every change on the tablet, confirms that a changed host key belongs to the tablet, types the root password, and draws and taps where a step asks for it |
+| Operator, a person or an agent | runs what only reads the tablet. Runs a step that is marked as a change on the tablet only after the owner has said yes to that step |
+| Maintainer of inkboard | keeps this runbook true |
 
-## Reference values
+Every change on the tablet is a step that somebody takes on purpose. No script of inkboard makes one by itself.
 
-Measured on a reMarkable 2. Your tablet should show the same values; `inkboard probe` (D4) checks
-the pen values on yours.
+## Start here
+
+`Chip` is the status text at the top of the page. `Screen:` is the text beside it in the Screen view.
+
+### The connection
+
+| You see, or want to | It means | Do this |
+|---|---|---|
+| The tablet has got new firmware | the host key, the screen offset and the login by password over Wi-Fi may have changed | [After a tablet firmware update](#after-a-tablet-firmware-update) |
+| Chip `Down - Host key verification failed. (retrying)`, `REMOTE HOST IDENTIFICATION HAS CHANGED`, or `probe` says `ssh failed: Host key verification failed.` | the tablet's SSH host key has changed, after a firmware update or a factory reset. inkboard checks the key over USB too | [Replace the stored host key](#replace-the-stored-host-key) |
+| Chip `<address>: different SSH host key - not the tablet, or the tablet after a firmware update` | another device has the tablet's old address, or an update changed the key. The address is skipped for 10 minutes, and the login key was never offered | plug the cable in. If USB refuses the key too, [replace the stored host key](#replace-the-stored-host-key) |
+| Chip `Down - connection lost (retrying)` | a running stream ended: the cable is out, the tablet sleeps, or the Wi-Fi is gone. What ssh said is in the server's log, at `source.down` | nothing: inkboard tries USB and then Wi-Fi by itself. Wake the tablet if it sleeps |
+| Chip `USB: no answer (tablet asleep?)` or `<address>: no answer (tablet asleep?)` | the tablet sleeps. The PC keeps its cable address while the tablet sleeps on the cable | wake it |
+| Chip `USB: cable not connected` | the PC has no network over the cable. inkboard goes on to Wi-Fi | nothing, if you use Wi-Fi. Otherwise plug the cable in, and see [D1](#d1-check-that-the-tablet-answers-over-usb) |
+| Chip `USB: SSH refused` | the tablet answers over the cable, but nothing listens on its SSH port | not known. Restart the tablet, and see [D1](#d1-check-that-the-tablet-answers-over-usb) |
+| Chip `Down - ssh exited with code …` | ssh ended without saying why | run `C:\Windows\System32\OpenSSH\ssh.exe remarkable "echo ok"` by hand, which shows more |
+| Chip `Down - could not start ssh: …`, and it does not try again | Windows could not start the program in `INKBOARD_SSH_BIN` | the text says why. Correct the setting, and start `serve` again |
+| Chip `Down - cannot replay …` | the recording is not there, or its record size is another | give the right file, or `--event-size` |
+| `Connection timed out` or `No route to host` | the tablet sleeps, is not plugged in, or the PC has no USB network adapter for it | wake it. A running server connects again by itself. Otherwise [D1](#d1-check-that-the-tablet-answers-over-usb) |
+| Chip `Down - ssh client not found: …`, and it does not try again | the OpenSSH Client of Windows is not installed, or `INKBOARD_SSH_BIN` names a file that is not there | add **OpenSSH Client** under **Settings → Optional features**, or run `Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0` in an elevated PowerShell. Then start `serve` again |
+| Chip `Down - replay finished` | a replay without `--loop` reached the end of its recording | nothing. Add `--loop` to play it again and again |
+| Chip `Disconnected from inkboard - reconnecting…` | the page lost the server: `serve` was stopped or started again | start `uv run inkboard serve`. The page connects again by itself |
+| Chip `… no Wi-Fi search while the USB cable is in` | the cable is in, so inkboard does not search the network | wake the tablet. It connects over USB |
+| Chip `… Wi-Fi search off - set INKBOARD_TABLET_MAC` | the tablet's MAC is not set, so inkboard never searches | set it, as the last step of [D3b](#d3b-turn-on-ssh-over-wi-fi) says, list the address in `INKBOARD_WIFI_ADDRESSES`, or plug the cable in once |
+| Chip `… next Wi-Fi search in N min` | the search runs once when the tablet is lost, then after 5 and 15 minutes, and then hourly, to keep the network quiet | wake the tablet: the remembered address is tried every few seconds. Or plug the cable in once |
+| Chip `… searched <network> - tablet not found` | the tablet sleeps on this network, or it has moved to another one since its address was remembered, such as another Wi-Fi or a separate VLAN behind the router. The search sees only the PC's own networks | wake it. If it has moved, plug the cable in once, so that the tablet reports its new address, or list that address in `INKBOARD_WIFI_ADDRESSES` |
+| Chip `… tablet not found (guest or company Wi-Fi may block devices from reaching each other)` | the Wi-Fi keeps its devices apart, the tablet is on another network, or it sleeps on a network where inkboard has not seen it | plug the cable in once, or keep using it. On a guest network, use another network |
+| Chip `… too large to search (over /22) - plug in once or set INKBOARD_WIFI_ADDRESSES` | the PC's network has more than 1,022 addresses | plug the cable in once, or set `INKBOARD_WIFI_ADDRESSES` to the tablet's address |
+| Chip `… routed through a VPN, not searched` | the VPN carries the traffic of the local network, so a search would leave the PC | turn the VPN off, or plug the cable in |
+| Chip `Wi-Fi search unavailable (… failed)` | PowerShell or `arp` could not run, for instance because of a policy | list the address in `INKBOARD_WIFI_ADDRESSES`, or plug the cable in once |
+| Chip `… Wi-Fi search not available on this OS` | the search uses reads that only Windows has | list the address in `INKBOARD_WIFI_ADDRESSES`, or plug the cable in once |
+| Chip `… no Wi-Fi or Ethernet network to search` | the PC has no physical adapter with a private address: only the USB cable, or no network at all | connect the PC to the tablet's network, or plug the cable in |
+| Chip `<address>: SSH refused - SSH over Wi-Fi may be off on the tablet`, or `tablet found at <address> but SSH over Wi-Fi is off` | the marker file is gone, after `rm-ssh-over-wlan off` or a reset | [D3b](#d3b-turn-on-ssh-over-wi-fi) |
+| `ssh root@10.11.99.1` asks for a password | the key belongs to the entry `remarkable` | use `ssh remarkable` |
+| `Permission denied (publickey)` | the key is not in `authorized_keys` on the tablet, or another key is used | `ssh -G remarkable` shows which key is used. Then do [D3](#d3-log-in-with-a-key) again |
+| `no matching host key type found. Their offer: ssh-rsa` | an old SSH server on an older firmware | add the two `ssh-rsa` settings, to the entry `remarkable` only. See [D2](#d2-log-in-for-the-first-time) |
+| `[Errno 10048]`, address in use | another program on the PC uses port 8000 | `Get-NetTCPConnection -LocalPort 8000 -State Listen` shows which. Or run `uv run inkboard serve --port 8010` |
+
+### Drawing in Sketch
+
+| You see, or want to | It means | Do this |
+|---|---|---|
+| Connected, but nothing draws | inkboard reads the wrong input device | [D4](#d4-measure-the-pen), then set `INKBOARD_PEN_DEVICE` |
+| Chip `frame misalignment` | the record size or the device is wrong | [D4](#d4-measure-the-pen), then set `INKBOARD_EVENT_SIZE` |
+| Strokes turned or mirrored | the view of the page does not match the tablet, or the orientation is wrong | switch Vertical / Horizontal. If that does not help, [D4](#d4-measure-the-pen), then set `INKBOARD_ORIENTATION` |
+| `probe` says `the taps match no orientation` | a tap was off its corner, or the tablet was not in portrait | run `probe` again, and tap each corner after its prompt |
+| Erasing on the tablet draws a line | with the standard Marker, the toolbar's Eraser is used with the tip, which the pen reports as an ordinary stroke | switch to **Screen**, which shows what is erased. Or press **Clear** and draw again |
+
+### The Screen view
+
+| You see, or want to | It means | Do this |
+|---|---|---|
+| `Screen: Screen view supports firmware 3.24 and 3.29; the tablet has …` | that firmware was never measured. Nothing was read | [D7](#d7-measure-the-screen-offset-and-the-menu) |
+| `Screen: the frame does not look like a screen image - re-measure (see docs/operations/device-setup.md, D7)` | the place in memory has moved inside a known version | [D7](#d7-measure-the-screen-offset-and-the-menu) |
+| `Screen: screen memory not found`, `screen memory could not be read` or `unexpected frame size` | the memory layout of xochitl has changed | [D7](#d7-measure-the-screen-offset-and-the-menu) |
+| `Screen: the tablet app is not running (restarting?)` | xochitl is starting again, after an update or a crash | wait, then **Refresh** |
+| `Screen: the tablet did not answer within 10 s` | the tablet sleeps or is busy | wake it, then **Refresh** |
+| `Screen: the tablet is not connected` | the pen stream is down, so there is no link to read the screen over | wake the tablet or plug it in. Screen fetches a picture when it is connected again |
+| `Screen: could not start ssh: …` | the SSH client could not be started | the row `ssh client not found` under [The connection](#the-connection) |
+| `Screen: ` and a line from ssh, or `Screen: ssh failed` | the SSH connection of the screen read failed: the tablet went to sleep, or the host key changed | the row for that text under [The connection](#the-connection), then **Refresh** |
+| `Screen: the frame could not be loaded` | the page could not fetch the picture: `serve` was stopped, or the browser blocked the request | see that `serve` runs, load the page again, then **Refresh** |
+| An old picture after a page turn or a menu | what is done with a finger is not in the pen stream, so it starts no read | **Refresh** |
+| The last picture stays, and the chip says Down | the tablet sleeps or is not plugged in | wake it or plug it in. Screen fetches a new picture when the pen stream is back |
+| The picture is turned the wrong way, on the page or where it was pasted | the view of the page did not match the tablet | switch Vertical / Horizontal, which also fetches a new picture, and copy again |
+
+### The page and the clipboard
+
+| You see, or want to | It means | Do this |
+|---|---|---|
+| The page stays on `Starting…`, or Copy image and Save PNG are missing after an update | the browser kept an old script | load the page again with Ctrl+Shift+R |
+| The page loads, but the WebSocket is refused | the page was opened from another address | use `http://127.0.0.1:8000` or `http://localhost:8000` |
+| Copy image and Save PNG are greyed out, with `Nothing to export yet` | Sketch has no pen strokes. Eraser strokes do not count | draw first |
+| Copy image and Save PNG are greyed out, with `No screen frame yet` | no picture has arrived in Screen | wait about 2 seconds, or press **Refresh** |
+| Copy image is greyed out, with `This browser cannot copy images` | the browser cannot put images on the clipboard | use Save PNG, or a current Chrome or Edge |
+| `Copy failed - use Save PNG`. Hold the mouse over it to see the name of the error | the page was not focused, or was opened from another address than `127.0.0.1` or `localhost` | click on the page and press Copy image again, open `http://127.0.0.1:8000`, or use Save PNG |
+| `Save failed`. Hold the mouse over it to see the name of the error | the browser could not make or download the picture | load the page again and try once more, or use Copy image |
+| `Copied - menu kept` or `Saved - menu kept`, and `menu layout not recognised` when the mouse is held over it | Copy menu is off, but no known toolbar was found: a pop-up lies over it, or it is the file library or the left-handed layout | close the pop-up and copy again, or keep the menu in the picture |
+| Pasting into Claude Code in a terminal does nothing | on Windows, Ctrl+V pastes text only | press **Alt+V** |
+
+### Planned work
+
+| You see, or want to | It means | Do this |
+|---|---|---|
+| Set up a tablet, a new PC, or a tablet after a factory reset, for the cable only | | [D0](#d0-prepare-the-tablet), [D1](#d1-check-that-the-tablet-answers-over-usb), [D2](#d2-log-in-for-the-first-time), [D2b](#d2b-keep-a-raw-capture), [D3](#d3-log-in-with-a-key), [D4](#d4-measure-the-pen) and [D6](#d6-check-it-live), in that order |
+| Use inkboard without the cable | | after that, [D8](#d8-back-up-the-whole-tablet), [D3b](#d3b-turn-on-ssh-over-wi-fi), and row (f) of [D6](#d6-check-it-live) |
+| Change something on the tablet | | [D8](#d8-back-up-the-whole-tablet) first |
+| Know that an old backup is still good | | [Check a backup](#check-a-backup) |
+| Get one file back from a backup | | [Restore one file](#restore-one-file) |
+| Write a whole disk image back to the tablet | it needs the USB recovery mode of the tablet, which this project has not tested. It is the last resort | none yet: [R-2](../../ROADMAP.md#r-2-a-disk-image-can-be-written-back-to-the-tablet) |
+| Record a new sample for the tests | | [D5](#d5-record-the-sample-for-the-tests) |
+| Stop using Wi-Fi | | [Turn off SSH over Wi-Fi](#turn-off-ssh-over-wi-fi) |
+| Take the key off the tablet and the PC | | [Remove the key login](#remove-the-key-login) |
+| Stop using inkboard | | [Remove inkboard](#remove-inkboard) |
+
+## Before any procedure
+
+- **Every command is for PowerShell 7.3 or later,** on the PC, and is run in the repository folder.
+- **Use the OpenSSH client of Windows for every step** (`C:\Windows\System32\OpenSSH\…`). Git's ssh is often on PATH too, and behaves
+  differently.
+- **`<tablet address>` is the tablet's address on the Wi-Fi.** Your router shows it, and
+  [D3b](#d3b-turn-on-ssh-over-wi-fi) has a command that asks the tablet over the cable.
+
+### Reference values
+
+Measured on a reMarkable 2. Yours should show the same, and [D4](#d4-measure-the-pen) checks the pen's. They are the defaults in
+`src/inkboard/core/config.py`, `src/inkboard/services/screen.py` (`FRAME_OFFSET`, `SUPPORTED_FIRMWARE`, `LAYOUTS`),
+`src/inkboard/services/demo.py`, which takes its orientation from the settings, and `src/inkboard/static/app.js`.
 
 | Item | Value |
 |---|---|
-| Firmware | measured on 3.24.0.149 and 3.29.0.153; on 3.29.1.0 the Screen view and Copy menu were checked by eye, not re-measured. Read it from `REMARKABLE_RELEASE_VERSION` in `/usr/share/remarkable/update.conf`; `/etc/os-release` `VERSION_ID` is the OS image, not the firmware |
-| USB link | the tablet is `10.11.99.1`, the PC gets `10.11.99.2` (the `10.11.99.0/29` link is the same on every tablet) |
-| Pen device | `/dev/input/event1` ("Wacom I2C Digitizer"; tip and eraser end) |
-| Input record size | 16 bytes |
-| Ranges | X 0–20967, Y 0–15725, pressure 0–4095 |
-| Orientation | `swap_xy,flip_y` (four-corner fit error 0.064–0.095; the next best orientation scores above 3) |
-| Horizontal view | reMarkable's landscape mode is the portrait page turned a quarter turn clockwise (`HORIZONTAL_CLOCKWISE = true` in `static/app.js`) |
-| Lag | none visible at `INKBOARD_BATCH_MS=16` |
-| Screen memory | xochitl keeps the screen in the anonymous map right after `/dev/fb0` in `/proc/<pid>/maps`; the frame starts **2,629,640** bytes in (3.24.0.149 and 3.29.0.153) |
-| Screen frame | 1404 × 1872 BGRA, portrait, alpha 255 on every pixel; colour on 3.29; in landscape mode the UI is drawn turned inside the same portrait frame |
-| Screen grab | SSH connect 0.44–0.60 s; one frame with `gzip -1` about 0.8–1.0 s over USB and 0.87–1.04 s over Wi-Fi; a blank page is 11–16 KB on the wire |
-| Screen layouts | right-handed toolbar: round button at (36, 36) portrait / (36, 1796) landscape, close X at (1328, 36) portrait / (36, 36) landscape, strip x 0–112 portrait / y 1760–1872 landscape (frame pixels; Copy menu paints x 0–116 / y 1756–1872) |
-| Link switch | cable out to Wi-Fi in about 2 s; cable in back to USB within a second of Windows bringing the cable network up (which can take up to about 30 s); ping over Wi-Fi averages about 16 ms with spikes of a few hundred ms |
-| eMMC | `mmcblk2` 7.65 GB (p1 vfat, p2 and p3 the two root file systems, one running and one inactive, which an update swaps; p4 `/home`) plus `mmcblk2boot0` and `mmcblk2boot1`, 2 MB each; a full backup (D8) takes about 9 minutes and 440 MB |
-| busybox | `pidof` has no `-s`; shell arithmetic is 64-bit; `gzip` present |
+| Firmware | measured on 3.24.0.149 and 3.29.0.153. On 3.29.1.0, Screen and Copy menu were looked at, and not measured again. The version is `REMARKABLE_RELEASE_VERSION` in `/usr/share/remarkable/update.conf`. `VERSION_ID` in `/etc/os-release` is the version of the system image, and not of the firmware |
+| USB link | the tablet is `10.11.99.1`, and the PC gets `10.11.99.2`. The network `10.11.99.0/29` is the same on every tablet |
+| Pen device | `/dev/input/event1`, "Wacom I2C Digitizer", for the tip and the eraser end |
+| Input record | 16 bytes |
+| Ranges | X 0 to 20967, Y 0 to 15725, pressure 0 to 4095 |
+| Orientation | `swap_xy,flip_y`. The error of the fit to four corners was 0.064 to 0.095, and the next best orientation scores above 3 |
+| Horizontal view | the tablet's landscape mode is the portrait page turned a quarter turn clockwise (`HORIZONTAL_CLOCKWISE = true` in `src/inkboard/static/app.js`) |
+| Lag | none that can be seen at `INKBOARD_BATCH_MS=16` |
+| Screen memory | xochitl keeps the screen in the anonymous map right after `/dev/fb0` in `/proc/<pid>/maps`. The frame starts **2,629,640** bytes in, on 3.24.0.149 and 3.29.0.153 |
+| Screen frame | 1404 × 1872 BGRA, portrait, alpha 255 on every pixel. In colour on 3.29. In landscape mode, the menus are drawn turned inside the same portrait frame |
+| Screen read | the SSH connection takes 0.44 to 0.60 seconds. One frame with `gzip -1` takes about 0.8 to 1.0 seconds over USB and 0.87 to 1.04 over Wi-Fi. A blank page is 11 to 16 KB on the wire |
+| Screen layouts | the right-handed toolbar, in pixels of the frame: the round button at (36, 36) in portrait and (36, 1796) in landscape, the close X at (1328, 36) and (36, 36), the strip x 0 to 112 and y 1760 to 1872. Copy menu paints x 0 to 116 and y 1756 to 1872 |
+| Change of link | from cable to Wi-Fi in about 2 seconds. Back to USB within a second after Windows has the cable network up, which can take up to about 30 seconds. A ping over Wi-Fi takes about 16 ms on average, and now and then a few hundred |
+| Storage | `mmcblk2`, 7.65 GB: p1 is vfat, p2 and p3 are the two root file systems, one running and one not, which an update swaps, and p4 is `/home`. Then `mmcblk2boot0` and `mmcblk2boot1`, 2 MB each |
+| busybox | `pidof` has no `-s`. The shell counts with 64 bits. `gzip` is there |
 
-These values are the defaults in `src/inkboard/core/config.py`, `services/screen.py`
-(`FRAME_OFFSET`, `SUPPORTED_FIRMWARE`, `LAYOUTS`), `services/demo.py` (which takes its
-orientation from the settings default) and `static/app.js`.
+## After a tablet firmware update
 
-## D0 — prepare
+- **Severity:** p2
+- **Duration:** not known. The backup in it takes about ten minutes
+- **Needs:** the USB cable, and the tablet in front of you
+- **Last run:** never run as written. Last done 26-11-2026
 
-- Charge and boot the tablet, and note the firmware version (**Menu → Settings → Software →
-  Version**; over SSH, `REMARKABLE_RELEASE_VERSION` in `/usr/share/remarkable/update.conf`).
-- Decide how the tablet updates. It updates itself by default, and an update can change the host
-  key, the screen offset and the Wi-Fi password setting (see "After a tablet firmware update"). To
-  update only when you have time for those checks, turn automatic updates off on the same Version
-  screen.
-- Open a **new blank notebook**: the tablet's own app records every stroke into the open page.
+### When to use it
 
-## D1 — reachability over USB
+- The tablet has got new firmware. With automatic updates on, which is the tablet's default, that can happen overnight.
+- **If you use SSH over Wi-Fi, do it at once.** An update replaces `/etc`, which removes the unit file that keeps passwords out, while the
+  switch itself survives in `/home`. **SSH over Wi-Fi then comes back with login by password,** on every Wi-Fi that the tablet joins.
+
+### Steps
+
+1. Plug the cable in, and see whether the host key has changed:
+
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable "echo ok"
+   ```
+
+   **Check:** it prints `ok`. If it says `REMOTE HOST IDENTIFICATION HAS CHANGED` or `Host key verification failed`,
+   [replace the stored host key](#replace-the-stored-host-key) and come back. Even a small update can change it: 3.29.0.153 to 3.29.1.0 did.
+2. If you use SSH over Wi-Fi, turn it off until step 6. This changes the tablet, and is done before the backup because it closes a way in:
+
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'rm-ssh-over-wlan off'
+   ```
+
+   **Check:** `Test-NetConnection <tablet address> -Port 22` fails.
+3. Measure the pen with [D4](#d4-measure-the-pen).
+   **Check:** its three lines are those of your settings.
+4. Try the Screen view. If it refuses the version or the frame, follow [D7](#d7-measure-the-screen-offset-and-the-menu).
+   **Check:** the picture is right, and Copy menu leaves the toolbar out.
+5. If you use SSH over Wi-Fi, take a new backup with [D8](#d8-back-up-the-whole-tablet).
+6. If you use SSH over Wi-Fi, follow [D3b](#d3b-turn-on-ssh-over-wi-fi) from its first step to its proof. The MAC in `.env` is still right.
+
+### Verify
+
+- The page shows **Connected · USB**, a stroke draws upright in Sketch, and Screen shows the tablet.
+- With SSH over Wi-Fi, the proof in D3b shows that a password is refused over Wi-Fi.
+
+### If it fails
+
+| You see | Do this |
+|---|---|
+| a text on the page | find it under [Start here](#start-here) |
+| the login with the key fails, also after the host key is replaced | [D3](#d3-log-in-with-a-key) again |
+| anything else | open an issue, without addresses and other private values |
+
+### The way back
+
+none for the update itself. This procedure adapts the PC and the tablet to it. SSH over Wi-Fi may stay off: inkboard then uses the cable.
+
+## Replace the stored host key
+
+- **Severity:** p1
+- **Duration:** a few minutes. inkboard cannot connect meanwhile
+- **Needs:** the USB cable, and the tablet in front of you
+- **Last run:** never run as written. Last done 26-11-2026
+
+### When to use it
+
+- The chip says `Down - Host key verification failed. (retrying)`, or ssh says `REMOTE HOST IDENTIFICATION HAS CHANGED`, after a firmware
+  update or a factory reset. The updates 3.24 to 3.29 and 3.29.0.153 to 3.29.1.0 both changed the key.
+- Not when only a Wi-Fi address is refused and USB works. Then another device has the tablet's old address.
+
+### Steps
+
+1. Take the PC off any doubt about which device answers: plug the tablet in with the USB cable, and use only `10.11.99.1`.
+   **Check:** `Test-NetConnection 10.11.99.1 -Port 22` succeeds, and fails when you pull the cable out. Plug it in again.
+2. **Stop:** the key is what proves that a device is your tablet, and the next command throws the old one away. Go on only when you know that this
+   is your tablet, on your cable, and why its key has changed.
+
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh-keygen.exe -R remarkable
+   ```
+
+3. Store the new key:
+
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh.exe -o StrictHostKeyChecking=accept-new remarkable "echo ok"
+   ```
+
+   **Check:** it prints `ok`.
+
+### Verify
+
+- The chip shows **Connected · USB** without a restart of `serve`.
+
+### If it fails
+
+| You see | Do this |
+|---|---|
+| `Permission denied (publickey)` | the reset or the update has removed your key from the tablet. Do [D3](#d3-log-in-with-a-key) again |
+| anything else | [Start here](#start-here) |
+
+### The way back
+
+`ssh-keygen -R` keeps the old file as `known_hosts.old` beside `known_hosts`, until it is run again.
+
+## D0: Prepare the tablet
+
+- **Severity:** planned
+- **Duration:** a few minutes
+- **Needs:** the tablet
+- **Last run:** not known
+
+### When to use it
+
+- Before the first setup, and after a factory reset.
+
+### Steps
+
+1. Charge and start the tablet, and note its firmware version, under **Menu → Settings → Software → Version**.
+   **Check:** the version is one that the Screen view knows, 3.24 or 3.29. On any other, Sketch is likely to work, and Screen needs
+   [D7](#d7-measure-the-screen-offset-and-the-menu).
+2. Decide how the tablet updates. It updates itself by default, and an update can change the host key, the screen offset and the setting for passwords over
+   Wi-Fi. To update only when you have time for [the checks](#after-a-tablet-firmware-update), turn automatic updates off on the same screen.
+3. Open a **new, blank notebook.** The tablet's own app records every stroke into the page that is open.
+
+### Verify
+
+- The tablet is awake, and shows a blank page.
+
+### The way back
+
+Turn automatic updates on again, on the same screen.
+
+## D1: Check that the tablet answers over USB
+
+- **Severity:** planned
+- **Duration:** a minute
+- **Needs:** the USB cable
+- **Last run:** not known
 
 ```powershell
 Test-NetConnection 10.11.99.1 -Port 22
 ```
 
-If it fails, wake the tablet first: an asleep tablet does not answer over USB. Then check the USB
-network adapter and replug the cable:
+**Verify:** `TcpTestSucceeded` is `True`. If it is not, wake the tablet first, because it does not answer over USB while it sleeps. Then see whether
+the PC has its USB network adapter, and plug the cable in again:
 
 ```powershell
 Get-NetAdapter | Where-Object InterfaceDescription -like '*RNDIS*'
 ```
 
-## D2 — first login and host key
+**The way back:** none. It changes nothing.
 
-The root password is on the tablet under Menu → Settings → Help → Copyrights and licenses, near
-the bottom of that page. Accept the host key when asked; it is stored under the name `remarkable`,
-which every later connection is checked against:
+## D2: Log in for the first time
+
+- **Severity:** planned
+- **Duration:** a few minutes
+- **Needs:** the USB cable, and the root password, which the tablet shows near the bottom of **Menu → Settings → Help → Copyrights and licenses**
+- **Last run:** not known
+
+Accept the host key when you are asked. It is stored under the name `remarkable`, and every later connection is checked against it:
 
 ```powershell
 C:\Windows\System32\OpenSSH\ssh.exe -o HostKeyAlias=remarkable root@10.11.99.1 "uname -a; cat /proc/bus/input/devices"
 ```
 
-Firmware 3.24 and later offer ed25519, so no `ssh-rsa` options are needed. If an older firmware
-fails with `no matching host key type found. Their offer: ssh-rsa`, add
-`-o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa` here and the same two lines to
-the host block in D3.
+Firmware 3.24 and later offer ed25519, so no settings for `ssh-rsa` are needed. If an older firmware fails with
+`no matching host key type found. Their offer: ssh-rsa`, add `-o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa` here, and the same
+two settings to the host entry in D3.
 
-## D2b — a raw capture as insurance
+**Verify:** the list of input devices has a "Wacom I2C Digitizer".
 
-Before anything else touches a new tablet, keep some real pen bytes on the PC. Draw while this runs
-(3000 events is a few seconds of drawing), then copy the file back byte for byte:
+**The way back:** `C:\Windows\System32\OpenSSH\ssh-keygen.exe -R remarkable` forgets the key.
+
+## D2b: Keep a raw capture
+
+- **Severity:** planned
+- **Duration:** a few minutes
+- **Needs:** the root password
+- **Last run:** not known
+
+Before anything else touches a new tablet, keep some real bytes from its pen on the PC, as an insurance. Draw while the first command runs: 3000 events
+are a few seconds of drawing. It writes a file to `/tmp` on the tablet. The last command copies the file back, byte for byte:
 
 ```powershell
 C:\Windows\System32\OpenSSH\ssh.exe -o HostKeyAlias=remarkable root@10.11.99.1 "dd bs=16 if=/dev/input/event1 of=/tmp/raw.bin count=3000"
@@ -92,262 +332,360 @@ New-Item -ItemType Directory -Force recordings | Out-Null
 C:\Windows\System32\OpenSSH\scp.exe -o HostKeyAlias=remarkable root@10.11.99.1:/tmp/raw.bin recordings\raw-d2b.bin
 ```
 
-Run it from the repository folder; `recordings/` is git-ignored, because a capture is handwriting.
-If `dd` fails with "Invalid argument", the kernel uses 24-byte records: repeat with `bs=24` and set
-`INKBOARD_EVENT_SIZE=24`.
+If `dd` fails with "Invalid argument", the kernel uses records of 24 bytes. Repeat with `bs=24`, and set `INKBOARD_EVENT_SIZE=24` in `.env`.
 
-## D3 — key login
+**Verify:** the file is 48,000 bytes, or 72,000 with `bs=24`. After D4, it is played as a check of the decoder. Git ignores `recordings/`, because a capture is
+handwriting.
 
-Create a key without a passphrase (inkboard runs SSH in batch mode; `''` is an empty argument in
-PowerShell 7.3 and later), then prove it has none — the second command prints the public key only
-when the passphrase is empty:
+**The way back:** delete `recordings\raw-d2b.bin`, and `/tmp/raw.bin` on the tablet.
 
-```powershell
-C:\Windows\System32\OpenSSH\ssh-keygen.exe -t ed25519 -N '' -f $env:USERPROFILE\.ssh\id_ed25519_remarkable -C inkboard
-C:\Windows\System32\OpenSSH\ssh-keygen.exe -y -P '' -f $env:USERPROFILE\.ssh\id_ed25519_remarkable
-```
+## D3: Log in with a key
 
-Install it on the tablet byte for byte (scp, then strip any Windows line ending). This writes to
-the tablet:
+- **Severity:** planned
+- **Duration:** ten minutes
+- **Needs:** D2 done, and the root password
+- **Last run:** not known
 
-```powershell
-C:\Windows\System32\OpenSSH\scp.exe -o HostKeyAlias=remarkable $env:USERPROFILE\.ssh\id_ed25519_remarkable.pub root@10.11.99.1:/tmp/inkboard.pub
-C:\Windows\System32\OpenSSH\ssh.exe -o HostKeyAlias=remarkable root@10.11.99.1 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && tr -d '\r' < /tmp/inkboard.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && rm /tmp/inkboard.pub"
-```
+### When to use it
 
-Add the host block to `~/.ssh/config`. If the file already exists, copy it somewhere safe first:
+- At the first setup, after a factory reset, on a new PC, and when the login with the key fails.
 
-```powershell
-Copy-Item $env:USERPROFILE\.ssh\config "$env:USERPROFILE\.ssh\config.backup-$(Get-Date -Format yyyy-MM-dd)"
-```
+### Before you start
 
-```
-Host remarkable
-    HostName 10.11.99.1
-    User root
-    HostKeyAlias remarkable
-    IdentityFile ~/.ssh/id_ed25519_remarkable
-    IdentitiesOnly yes
-```
+- **A key without a passphrase, or an agent.** inkboard runs ssh in batch mode, so nobody can type a passphrase. The steps make a separate key without one, used
+  only for the tablet and tied to one host entry, so that no other connection can use it. If you prefer a key with a passphrase, load it in your SSH agent
+  before you start inkboard. On Windows, the service of the agent is off by default. Turn it on once, in an elevated PowerShell, with
+  `Set-Service ssh-agent -StartupType Automatic; Start-Service ssh-agent`, and then add the key with `ssh-add`.
+- The backup of D8 logs in with this key, so it comes after this procedure. All that changes on the tablet here is one more line in
+  `authorized_keys`.
 
-Check it:
+### Steps
 
-```powershell
-C:\Windows\System32\OpenSSH\ssh.exe -G remarkable | Select-String "^(hostname|user|identityfile|hostkeyalias) "
-C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable "echo ok"
-```
+1. Make the key. `''` is an empty argument in PowerShell 7.3 and later:
 
-The key belongs to the `remarkable` entry only: `ssh root@10.11.99.1` still asks for the password.
-Use `ssh remarkable`.
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh-keygen.exe -t ed25519 -N '' -f $env:USERPROFILE\.ssh\id_ed25519_remarkable -C inkboard
+   C:\Windows\System32\OpenSSH\ssh-keygen.exe -y -P '' -f $env:USERPROFILE\.ssh\id_ed25519_remarkable
+   ```
 
-## D3b — SSH over Wi-Fi (optional; changes the tablet)
+   **Check:** the second command prints the public key. It does that only when the passphrase is empty.
+2. Install the key on the tablet. **This changes the tablet.** The file is copied byte for byte, and a Windows line ending is then removed:
 
-Do this only if you want inkboard to work without the cable, and only after a D8 backup. inkboard
-needs nothing more in `~/.ssh/config` for Wi-Fi: it connects to the `remarkable` entry with the
-tablet's address and the host-key options in its own command line (ADR 0003).
+   ```powershell
+   C:\Windows\System32\OpenSSH\scp.exe -o HostKeyAlias=remarkable $env:USERPROFILE\.ssh\id_ed25519_remarkable.pub root@10.11.99.1:/tmp/inkboard.pub
+   C:\Windows\System32\OpenSSH\ssh.exe -o HostKeyAlias=remarkable root@10.11.99.1 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && tr -d '\r' < /tmp/inkboard.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && rm /tmp/inkboard.pub"
+   ```
 
-**How the firmware does it.** `/usr/bin/rm-ssh-over-wlan on|off` creates or deletes the marker file
-`/home/root/.config/remarkable/rm_enable_ssh_wifi_marker` and restarts `dropbear-wlan.socket`,
-which listens on port 22 on `wlan0` only while the marker exists (`BindToDevice=wlan0`). Without an
-argument the script prints its help. The socket has a second condition, from a drop-in named
-`override-mdm.conf`: a file named `rm_disable_ssh` must not exist. A tablet managed by an
-organisation (MDM) can have SSH turned off that way, and then D3b does not work;
-`systemctl cat dropbear-wlan.socket` shows both conditions.
+3. Add the host entry `remarkable` to your SSH configuration, `$env:USERPROFILE\.ssh\config`, a file with no extension. The block keeps a dated copy of a
+   file that is there already, and then adds the entry. If the entry is there from before, leave this step out:
 
-**Turn password login off for Wi-Fi first.** By default the Wi-Fi listener accepts the root
-password. `dropbear-wlan@`, `dropbear-usb0@` and `dropbear-usb1@` are all aliases of one template,
-`/usr/lib/systemd/system/dropbear@.service`, so a drop-in under the Wi-Fi alias name would reach USB
-too and take away the password login you need as a way back in. Instead, a real unit file named
-`dropbear-wlan@.service` in `/etc/systemd/system` replaces the alias for Wi-Fi alone. It ships in
-this repository as [`contrib/dropbear-wlan@.service`](../../contrib/dropbear-wlan@.service) (written
-for firmware 3.29; on another firmware compare it with `systemctl cat dropbear@.service` first and
-copy that `ExecStart` with `-s` added). If you edit it, keep LF line endings, and install it with
-`scp` as below, never by pasting it into an ssh command.
+   ```powershell
+   $config = "$env:USERPROFILE\.ssh\config"
+   if (Test-Path $config) { Copy-Item $config "$config.backup-$(Get-Date -Format yyyy-MM-dd)" }
+   Add-Content -Path $config -Encoding utf8NoBOM -Value @'
 
-1. **Install the unit file** (writes to the tablet):
+   Host remarkable
+       HostName 10.11.99.1
+       User root
+       HostKeyAlias remarkable
+       IdentityFile ~/.ssh/id_ed25519_remarkable
+       IdentitiesOnly yes
+   '@
+   ```
+
+   PowerShell needs the closing `'@` at the very start of its line. If you copied the block with spaces in front, remove them there.
+
+   **Check:** the entry names your key:
+
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh.exe -G remarkable | Select-String "^(hostname|user|identityfile|hostkeyalias) "
+   ```
+
+### Verify
+
+- This prints `ok`, and asks for nothing:
+
+  ```powershell
+  C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable "echo ok"
+  ```
+
+- `ssh root@10.11.99.1` still asks for the password, because the key belongs to the entry `remarkable` alone.
+
+### If it fails
+
+| You see | Do this |
+|---|---|
+| `Permission denied (publickey)` | see with `ssh -G remarkable` which key is used, and repeat step 2 |
+| anything else | [Start here](#start-here) |
+
+### The way back
+
+[Remove the key login](#remove-the-key-login).
+
+## D3b: Turn on SSH over Wi-Fi
+
+- **Severity:** planned
+- **Duration:** not known
+- **Needs:** D3 done, the USB cable, the tablet and the PC on the same Wi-Fi, and a backup from D8 taken in the same sitting
+- **Last run:** 27-10-2026, passed
+
+### When to use it
+
+- You want inkboard to work without the cable. With the cable alone, nothing here is needed.
+- After a firmware update, when you use SSH over Wi-Fi.
+
+### Before you start
+
+- **A backup from today,** taken with [D8](#d8-back-up-the-whole-tablet).
+- **A Wi-Fi that you trust.** The switch opens port 22 on every Wi-Fi that the tablet joins. A network with a sign-in page does not work, and a guest network usually
+  keeps its devices apart.
+- **A tablet that an organisation does not manage.** The listener has two conditions: the marker file of the switch must exist, and a file named
+  `rm_disable_ssh` must not. The second comes from the file `override-mdm.conf`. An organisation can turn SSH off that way, and then this procedure does not work.
+  `systemctl cat dropbear-wlan.socket` on the tablet shows both conditions.
+- **Why a unit file.** The Wi-Fi listener accepts the root password by default. `dropbear-wlan@`, `dropbear-usb0@` and `dropbear-usb1@` are all names for one
+  template, `/usr/lib/systemd/system/dropbear@.service`. A drop-in for the Wi-Fi name would reach USB too, and take away the login by password that you need as a way
+  back in. A real unit file named `dropbear-wlan@.service` in `/etc/systemd/system` takes the place of the name for Wi-Fi alone.
+- **The file fits the firmware.** [`contrib/dropbear-wlan@.service`](../../contrib/dropbear-wlan@.service) is written for firmware 3.29. On another one, compare it
+  first with `systemctl cat dropbear@.service`, and copy that `ExecStart` with `-s` added. If you edit the file, keep its LF line endings, and never paste it into
+  an ssh command.
+- inkboard needs nothing more in `~/.ssh/config`. It connects to the entry `remarkable` with the address and the options for the host key in its own command
+  line.
+
+### Steps
+
+1. Install the unit file. **This changes the tablet:**
 
    ```powershell
    C:\Windows\System32\OpenSSH\scp.exe contrib\dropbear-wlan@.service remarkable:/etc/systemd/system/dropbear-wlan@.service
    C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'systemctl daemon-reload'
    ```
 
-2. **Prove it before anything else** (reads only). The Wi-Fi instance must name the new file and
-   show `-s`; both USB instances must name `/usr/lib/systemd/system/dropbear@.service` and show no
-   `-s`:
+2. Look at the three listeners. This only reads:
 
    ```powershell
    C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'for u in dropbear-wlan@x dropbear-usb0@x dropbear-usb1@x; do echo == $u; systemctl show $u.service -p FragmentPath -p DropInPaths -p ExecStart; done'
    ```
 
-   If a USB instance shows `-s`, stop: remove the file, run `systemctl daemon-reload`, and find out
-   why before going on.
-
-3. **Turn SSH over Wi-Fi on** (writes to the tablet), then check the port at the tablet's Wi-Fi
-   address. The tablet must be on the same Wi-Fi as the PC first: on the tablet, **Menu →
-   Settings → Wi-Fi**, pick the network and enter its password (networks with a sign-in page do
-   not work). Your router shows the tablet's address, or the third command asks the tablet over
-   the cable:
+   **Check:** the one for Wi-Fi names the new file and shows `-s`. Both for USB name `/usr/lib/systemd/system/dropbear@.service` and show no `-s`. If one for USB shows
+   `-s`, stop: remove the file, run `systemctl daemon-reload`, and find out why before you go on.
+3. Put the tablet on the PC's Wi-Fi: **Menu → Settings → Wi-Fi** on the tablet, the network, and its password. Then ask for its address:
 
    ```powershell
-   C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'rm-ssh-over-wlan on'
-   Test-NetConnection <tablet address> -Port 22
    C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'ip -4 addr show wlan0'
    ```
 
-4. **Prove the result** (reads only). Key login over Wi-Fi prints `inkboard-ok`; a password is
-   refused over Wi-Fi (`Permission denied (publickey).`) and still offered over USB
-   (`Permission denied (publickey,password).`); `known_hosts` is unchanged (the last line prints
-   `True`):
+   **Check:** it shows an address on the same network as the PC. That is `<tablet address>`.
+4. **Stop:** this opens port 22 on every Wi-Fi that the tablet joins. Go on only when the check of step 2 was right, or the root password works over Wi-Fi.
+   **It changes the tablet:** the command makes the marker file `/home/root/.config/remarkable/rm_enable_ssh_wifi_marker` and starts
+   `dropbear-wlan.socket` again, which listens on `wlan0` only while the marker is there:
 
    ```powershell
-   $ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
-   $opts = @('-o','BatchMode=yes','-o','HostKeyAlias=remarkable','-o','StrictHostKeyChecking=yes','-o','CheckHostIP=no','-o','UpdateHostKeys=no')
-   $before = (Get-FileHash $env:USERPROFILE\.ssh\known_hosts -Algorithm SHA256).Hash
-   & $ssh @opts -o HostName=<tablet address> remarkable 'echo inkboard-ok'
-   & $ssh @opts -o PreferredAuthentications=password -o PubkeyAuthentication=no -o HostName=<tablet address> remarkable 'echo x'
-   & $ssh @opts -o PreferredAuthentications=password -o PubkeyAuthentication=no -o HostName=10.11.99.1 remarkable 'echo x'
-   (Get-FileHash $env:USERPROFILE\.ssh\known_hosts -Algorithm SHA256).Hash -eq $before
+   C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'rm-ssh-over-wlan on'
    ```
 
-   With an empty `known_hosts` the same connection prints `Host key verification failed.`, and
-   with `-v` there is no `Offering public key` line: a wrong host key stops ssh before the login key
-   leaves the PC.
-
-5. **Tell inkboard your tablet's Wi-Fi MAC**, which its network search needs, in `.env`:
+   **Check:** `Test-NetConnection <tablet address> -Port 22` succeeds.
+5. Do the proof under [Verify](#verify-4) now. If a password is offered over Wi-Fi, [turn SSH over Wi-Fi off](#turn-off-ssh-over-wi-fi).
+6. Give inkboard the address of the tablet's network card, its MAC, which the search needs. Read it from the tablet:
 
    ```powershell
    C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'cat /sys/class/net/wlan0/address'
    ```
 
-   Then, in `.env` (`Copy-Item .env.example .env` if you have none yet), remove the `#` in front
-   of `INKBOARD_TABLET_MAC` and put the address it printed after the `=`; a line that starts with
-   `#` is ignored. A DHCP reservation in your router keeps the tablet's address stable; inkboard
-   does not need one.
+   If you have no `.env`, make one with `Copy-Item .env.example .env`. In it, remove the `#` in front of `INKBOARD_TABLET_MAC`, and put the address after the `=`. A line
+   that starts with `#` is ignored. Set it only when the search may run on your networks: see [the search](../page-and-link.md#the-search).
 
-**Off again:** `rm-ssh-over-wlan off`, then remove the unit file and run `systemctl daemon-reload`
-(see Rollback).
+A DHCP reservation in the router keeps the tablet's address the same. inkboard does not need one, because the tablet reports its address while it is connected.
 
-## D4 — probe and calibrate
+### Verify
 
-```powershell
-uv run inkboard probe
-```
+- The proof. It only reads:
 
-Probe works in four steps:
+  ```powershell
+  $ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
+  $opts = @('-o','BatchMode=yes','-o','HostKeyAlias=remarkable','-o','StrictHostKeyChecking=yes','-o','CheckHostIP=no','-o','UpdateHostKeys=no')
+  $before = (Get-FileHash $env:USERPROFILE\.ssh\known_hosts -Algorithm SHA256).Hash
+  & $ssh @opts -o HostName=<tablet address> remarkable 'echo inkboard-ok'
+  & $ssh @opts -o PreferredAuthentications=password -o PubkeyAuthentication=no -o HostName=<tablet address> remarkable 'echo x'
+  & $ssh @opts -o PreferredAuthentications=password -o PubkeyAuthentication=no -o HostName=10.11.99.1 remarkable 'echo x'
+  (Get-FileHash $env:USERPROFILE\.ssh\known_hosts -Algorithm SHA256).Hash -eq $before
+  ```
 
-1. It lists the input devices and finds the Wacom digitizer.
-2. It measures the record size while you move the pen. Hovering is enough; it waits up to 20 s
-   (`--wait`) and stops as soon as it has enough data.
-3. With the tablet in portrait and the page text upright, it asks for a tap just inside each corner
-   in turn: top-left, top-right, bottom-right, bottom-left. It prints a fit error; below 0.5 is a
-   clear answer (the measured runs scored 0.064 and 0.095). A higher score means a tap landed off
-   its corner, or the tablet was not in portrait: run probe again.
-4. It checks the observed values against the known ranges.
+  | Line | Must print | Shows |
+  |---|---|---|
+  | 1 | `inkboard-ok` | the key works over Wi-Fi |
+  | 2 | `Permission denied (publickey).` | a password is not accepted over Wi-Fi |
+  | 3 | `Permission denied (publickey,password).` | a password is still accepted over USB, the way back in |
+  | 4 | `True` | `known_hosts` is unchanged |
 
-It ends with three lines:
+- With an empty `known_hosts`, the first of these connections prints `Host key verification failed.`, and with `-v` there is no line `Offering public key`: a wrong host key stops ssh
+  before the login key leaves the PC.
+- Pull the cable out while `serve` runs. The chip shows **Connected · Wi-Fi** and the tablet's address.
 
-```
-INKBOARD_PEN_DEVICE=/dev/input/event1
-INKBOARD_EVENT_SIZE=16
-INKBOARD_ORIENTATION=swap_xy,flip_y
-```
+### If it fails
 
-If they differ from the defaults, put them in `.env`. If probe warns about values above the known
-ranges, stop: that is a different digitizer, not a calibration.
+| You see | Do this |
+|---|---|
+| `Permission denied (publickey,password).` on line 2 | the unit file is not in use. [Turn SSH over Wi-Fi off](#turn-off-ssh-over-wi-fi), and begin again at step 1 |
+| the port does not answer | see that both are on the same Wi-Fi, that the network does not keep devices apart, and that `rm_disable_ssh` does not exist |
+| anything else | [turn SSH over Wi-Fi off](#turn-off-ssh-over-wi-fi). The cable still works |
 
-To change a default for everyone (a pull request with measurements from another tablet), edit
-`src/inkboard/core/config.py`. `services/demo.py` takes its orientation from that default, so
-regenerate the synthetic fixture afterwards: `uv run inkboard demo --out tests/fixtures/demo.bin`.
+### The way back
 
-Cross-check the decoder against the D2b capture (add `--event-size 24` if D2b needed `bs=24`):
+[Turn off SSH over Wi-Fi](#turn-off-ssh-over-wi-fi).
 
-```powershell
-uv run inkboard serve --source replay --replay recordings\raw-d2b.bin
-```
+## D4: Measure the pen
 
-## D5 — the regression fixture
+- **Severity:** planned
+- **Duration:** a few minutes
+- **Needs:** D3 done, the USB cable, and somebody who taps with the pen
+- **Last run:** not known
 
-`tests/fixtures/rm2-sample.bin` is a recording with the tablet in portrait: a circle, a square and
-the word "inkboard" (11 strokes). `tests/test_rm2_sample.py` checks that it decodes and draws
-upright with the default orientation. A replacement must hold only those three things (it is
-committed). `tests/test_rm2_sample.py` expects 11 strokes: if yours has another count, change that
-number, the count here and in `tests/fixtures/README.md` in the same pull request. The current
-file's timestamps were shifted to start at 1000 s so that it does not record when it was drawn;
-inkboard has no command for that, so say in the pull request whether yours is shifted:
+### When to use it
 
-```powershell
-uv run inkboard record --out tests/fixtures/rm2-sample.bin --seconds 30
-```
+- At the first setup, after a firmware update, and when nothing draws or the strokes are turned.
 
-## D6 — live check
+### Steps
 
-```powershell
-uv run inkboard serve
-```
+1. Run `probe`, with the tablet in portrait and the text of the page upright. It only reads:
 
-Open `http://127.0.0.1:8000` and check:
+   ```powershell
+   uv run inkboard probe
+   ```
 
-- (a) Strokes appear live, upright, with the width following pressure.
-- (b) Let the tablet sleep, then wake it: the chip goes Down → Connecting → Connected and strokes
-  return within seconds.
-- (c) Stop the server, move the pen once, then check that no reader is left on the tablet (expect
-  no output): `C:\Windows\System32\OpenSSH\ssh.exe remarkable "pidof dd"`. A Screen grab also runs
-  `dd`, for under a second, and ends by itself.
-- (d) If writing visibly trails the pen, lower `INKBOARD_BATCH_MS`.
-- (e) **Horizontal view:** put the notebook in landscape mode (on the tablet: **Document
-  settings** in the toolbar, then **Set to landscape**), switch the page to Horizontal and draw.
-  If strokes come out upside down, flip `HORIZONTAL_CLOCKWISE` in `static/app.js`.
-- (f) **USB and Wi-Fi** (after D3b):
-  1. Cable in: the chip shows **Connected · USB**; draw; Screen works.
-  2. Unplug: Connecting → **Connected · Wi-Fi** with the tablet's address, within about 2 s; draw;
-     Screen works; no visible lag.
-  3. Replug: back to USB without a reload, once Windows has the cable network up again.
-  4. Draw through an unplug: the stroke ends, and no line joins it to the next.
-  5. Plug and unplug three times within 10 s, cable in at the end: no flapping.
-  6. On Wi-Fi, let the tablet sleep for a minute, then wake it: it reconnects by itself; the chip
-     says `connection lost`, then `no answer (tablet asleep?)`.
-  7. The search, with nothing remembered (needs `INKBOARD_TABLET_MAC`): stop `serve`, delete
-     `link.json` (README, "USB and Wi-Fi"), cable out, start `serve`. The log shows `link.search …
-     found=1`. Windows usually still knows the tablet's address, so the answer often comes from
-     its neighbour cache without any search traffic. To force a real sweep (several seconds on a
-     home network), first run `Remove-NetNeighbor -IPAddress <tablet address> -Confirm:$false` in
-     an elevated PowerShell, and start `serve` straight after: Windows relearns the tablet within
-     seconds.
-  8. A dead address is skipped: choose an unused address on your network, check that
-     `Test-NetConnection <unused address> -Port 22` fails, delete `link.json`, set
-     `INKBOARD_WIFI_ADDRESSES=<unused address>,<tablet address>` in `.env`, and start `serve` with
-     the cable out: the tablet connects after a 3 s wait on the unused address.
-- (g) **Image export:** draw a small diagram with a few words, press **Copy image**, paste it into
-  an agent chat and ask what is drawn and written; then press **Save PNG** and open the file: 1404 ×
-  1872 (or 1872 × 1404 in Horizontal), black ink on white. Pasting into Claude Code in a Windows
-  terminal needs **Alt+V**.
-- (h) **Screen view:** blank notebook page, page on **Screen**. Draw a few shapes: a new picture
-  about 2 s after each lift of the pen, none during one long stroke, the tablet's own ink smooth.
-  Erase with the toolbar Eraser: Screen shows it. Save PNG in Screen and in Sketch: the drawing sits
-  in the same place (within a few pixels). Turn the tablet to landscape and click Vertical →
-  Horizontal: the picture updates by itself. Unplug: with SSH over Wi-Fi on, the link moves to
-  Wi-Fi and Screen fetches a fresh picture; without it, the chip says Down and the last picture
-  stays until you replug. Hide the tab and draw: no grab until it is shown again. Copy image with
-  Copy menu off: the tablet's menu is painted white.
+2. Move the pen over the screen when it asks, to measure the record size. Hovering is enough. It waits up to 20 seconds (`--wait`), and stops as soon as it has enough.
+3. Tap just inside each corner when it asks: top left, top right, bottom right, bottom left.
+   **Check:** the fit error is below 0.5. The runs that were measured scored 0.064 and 0.095. A higher one means that a tap was off its corner or that the tablet
+   was not in portrait: run `probe` again.
+4. Compare its last three lines with your settings:
 
-## D7 — screen offset and menu layouts after a firmware update
+   ```
+   INKBOARD_PEN_DEVICE=/dev/input/event1
+   INKBOARD_EVENT_SIZE=16
+   INKBOARD_ORIENTATION=swap_xy,flip_y
+   ```
 
-The Screen view reads one frame from xochitl's memory at a measured offset and accepts only the
-firmware versions it was measured on ([docs/architecture.md](../architecture.md), "Screen"). After
-an update it says "supports firmware …" until the new version is measured; an offset that moved
-inside a known version shows "the frame does not look like a screen image". Everything here only
-reads the tablet. Keep a **blank notebook page** open: the frame shows whatever is on screen.
+   If they differ from the defaults, put them in `.env`. On the tablets that were measured, the defaults were right.
 
-1. Version and memory map:
+### Verify
+
+- `probe` says that the values are within the known ranges. If it warns about values above them, stop: that is another digitizer, and not a matter of
+  settings.
+- The capture from D2b draws what you drew then. Add `--event-size 24` if D2b needed `bs=24`:
+
+  ```powershell
+  uv run inkboard serve --source replay --replay recordings\raw-d2b.bin
+  ```
+
+### The way back
+
+Remove the lines from `.env`. `probe` changes nothing.
+
+### Afterwards
+
+- To change a default for everybody, with measurements from another tablet, change `src/inkboard/core/config.py`. The synthetic recording takes its orientation from there, so make it
+  again with `uv run inkboard demo --out tests/fixtures/demo.bin`, and send a pull request.
+
+## D5: Record the sample for the tests
+
+- **Severity:** planned
+- **Duration:** a few minutes
+- **Needs:** D4 done, and somebody who draws
+- **Last run:** never run as written. Last done 26-10-2026
+
+### When to use it
+
+- The sample must be replaced. `tests/fixtures/rm2-sample.bin` holds a circle, a square and the word "inkboard", 11 strokes, drawn with the tablet in portrait.
+  `tests/test_rm2_sample.py` checks that it is decoded and drawn upright with the default orientation.
+
+### Before you start
+
+- **Draw only those three things.** The file is committed, and everybody can read it.
+
+### Steps
+
+1. Record it:
+
+   ```powershell
+   uv run inkboard record --out tests/fixtures/rm2-sample.bin --seconds 30
+   ```
+
+2. If it has another number of strokes than 11, change the number in `tests/test_rm2_sample.py`, in `tests/fixtures/README.md` and in this procedure, in the
+   same pull request.
+3. Say in the pull request whether the times in the file are shifted. Those in the file of today start at 1000 seconds, so that it does not tell when it was
+   drawn. inkboard has no command for that.
+
+### Verify
+
+- `uv run pytest -q tests/test_rm2_sample.py` passes, and a replay of the file shows the three things and nothing else.
+
+### The way back
+
+`git restore tests/fixtures/rm2-sample.bin`, before it is committed.
+
+## D6: Check it live
+
+- **Severity:** planned
+- **Duration:** not known
+- **Needs:** D4 done. For row (f), D3b done
+- **Last run:** 27-10-2026, passed. Rows (a) to (e), (g) and (h) were last run 26-10-2026
+
+Start `uv run inkboard serve` and open `http://127.0.0.1:8000`. Use a blank notebook page.
+
+| From | Do | Expect |
+|---|---|---|
+| (a) Sketch | draw | strokes appear at once and upright, and their width follows the pressure |
+| (b) Sketch | let the tablet sleep, then wake it | the chip goes Down, Connecting, Connected, and strokes are back within seconds |
+| (c) the PC | stop the server, move the pen once, then run `C:\Windows\System32\OpenSSH\ssh.exe remarkable "pidof dd"` | no output: no reader is left on the tablet. A read of the screen also runs `dd`, for less than a second, and ends by itself |
+| (d) Sketch | write quickly | the page does not trail the pen in a way you can see. If it does, lower `INKBOARD_BATCH_MS` |
+| (e) Sketch, Horizontal | set the notebook to landscape with **Document settings** and **Set to landscape** on the tablet, switch the page to Horizontal, and draw | strokes are upright. If they are upside down, change `HORIZONTAL_CLOCKWISE` in `src/inkboard/static/app.js` |
+| (f1) the cable in | draw, and switch to Screen | the chip shows **Connected · USB**, and Screen works |
+| (f2) the cable in | pull it out, draw, and switch to Screen | Connecting, and then **Connected · Wi-Fi** with the tablet's address within about 2 seconds. Screen works, and there is no lag that you can see |
+| (f3) on Wi-Fi | plug the cable in | back to USB without loading the page again, once Windows has the cable network up |
+| (f4) the cable in | draw while you pull it out | the stroke ends, and no line joins it to the next |
+| (f5) the cable in | pull it out and plug it in three times within 10 seconds, and leave it in | it does not jump back and forth |
+| (f6) on Wi-Fi | let the tablet sleep for a minute, then wake it | the chip says `connection lost` and then `no answer (tablet asleep?)`, and it connects again by itself |
+| (f7) the search, with `INKBOARD_TABLET_MAC` set | stop `serve`, delete [`link.json`](../page-and-link.md#where-the-address-is-kept), pull the cable out, and start `serve` | the log shows `link.search … found=1`. Windows often still knows the tablet, and the answer then comes without any traffic. To force a real search, which takes several seconds on a home network, first run `Remove-NetNeighbor -IPAddress <tablet address> -Confirm:$false` in an elevated PowerShell, and start `serve` at once, because Windows learns the tablet again within seconds |
+| (f8) a dead address, with the cable out | choose an address that is not in use and see that `Test-NetConnection <unused address> -Port 22` fails. Delete `link.json`, set `INKBOARD_WIFI_ADDRESSES=<unused address>,<tablet address>` in `.env`, and start `serve` | the tablet connects after 3 seconds of waiting for the address that is not in use. Remove the setting again |
+| (g) the export | draw a small diagram with a few words, press **Copy image**, paste it into an AI chat and ask what it shows. Then press **Save PNG** and open the file | the chat reads it right. The file is 1404 × 1872, or 1872 × 1404 in Horizontal, black ink on white. In Claude Code in a Windows terminal, paste with **Alt+V** |
+| (h1) Screen | draw a few shapes, and one long stroke | a new picture about 2 seconds after each lift of the pen, and none during the long stroke. The tablet's own ink stays smooth |
+| (h2) Screen | erase with the toolbar's Eraser | what is erased is gone from the picture |
+| (h3) Screen and Sketch | Save PNG in both | the drawing stands in the same place, within a few pixels |
+| (h4) Screen | turn the notebook to landscape, and switch the page from Vertical to Horizontal | the picture changes by itself |
+| (h5) Screen | pull the cable out | with SSH over Wi-Fi, the link moves to Wi-Fi, and Screen fetches a new picture. Without it, the chip says Down and the last picture stays until the cable is in again |
+| (h6) Screen | hide the browser tab and draw | no read until the tab is shown again |
+| (h7) Screen | Copy image with Copy menu off | the tablet's menu is painted white |
+
+**The way back:** none. It changes nothing but the notebook page, `link.json`, and the setting of (f8), which you remove.
+
+## D7: Measure the screen offset and the menu
+
+- **Severity:** p2
+- **Duration:** not known
+- **Needs:** D3 done, the USB cable, and a clone of the repository
+- **Last run:** 26-10-2026, passed
+
+### When to use it
+
+- Screen says `supports firmware …`: this version was never measured, and nothing is read until it is.
+- Screen says `the frame does not look like a screen image`: the place in memory has moved inside a known version.
+
+Everything here only reads the tablet.
+
+### Before you start
+
+- Keep a **blank notebook page** open. The frame shows whatever is on the screen.
+
+### Steps
+
+1. Read the version and the memory map:
 
    ```powershell
    C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'grep RELEASE_VERSION /usr/share/remarkable/update.conf; set -- $(pidof xochitl); grep -A1 /dev/fb0 /proc/$1/maps'
    ```
 
-2. Save the script below as `$env:TEMP\screen_check.py` and run it from the repository folder with
-   `uv run python $env:TEMP\screen_check.py`. It reads a slightly wide window around the measured
-   offset, finds where an all-opaque frame starts and which layout it recognises. It prints
-   numbers only and keeps the frame in memory.
+   **Check:** it shows the version, the map of `/dev/fb0`, and the map after it.
+2. Save this script as `$env:TEMP\screen_check.py`. It reads a window that is a little wider than the frame around the known offset, finds where a frame that is opaque
+   everywhere begins, and says which layout it knows. It prints only numbers, and keeps the frame in memory:
 
    ```python
    """Re-measure the Screen view after a firmware update (read-only on the tablet)."""
@@ -386,146 +724,257 @@ reads the tablet. Keep a **blank notebook page** open: the frame shows whatever 
        print("icon box", (x, y), icon_mask(frame, x, y).hex()[:16])
    ```
 
-3. Accept when the layout is recognised: `portrait-open` with the toolbar open in portrait (the
-   icons line up only at the true offset, which matters when the opaque run is longer than one
-   frame). Repeat with the toolbar closed and in landscape mode.
-4. Change `SUPPORTED_FIRMWARE` (and `FRAME_OFFSET` if it moved) in
-   `src/inkboard/services/screen.py`. If a layout is not recognised, the icons changed: take the new
-   40 × 40 masks from the frame (`icon_mask(frame, x, y).hex()` in full) into `MASKS`. Update the
-   tests in `tests/test_screen.py`, run the gates (CONTRIBUTING.md) and check the Screen view live
-   (D6 h). A pull request with the new version is welcome.
-5. Delete `$env:TEMP\screen_check.py`.
+3. Run it in the repository folder, with the toolbar open and the tablet in portrait:
 
-## D8 — full tablet backup
+   ```powershell
+   uv run python $env:TEMP\screen_check.py
+   ```
 
-**Take one before every change on the tablet after D3** (D3b, anything written outside `/tmp`); the
-script logs in with the key from D3, so it cannot run before it. One backup covers the changes made
-in the same sitting; a change on a later day gets a new backup. Everything here only reads the
-tablet. Plug the cable in and keep the tablet awake for about ten minutes (tap the blank page now
-and then):
+   **Check:** the layout is `portrait-open`. The icons fit only at the true offset, which matters when the opaque run is longer than one frame.
+4. Run it again with the toolbar closed, and both ways in landscape mode.
+   **Check:** the layouts are `portrait-closed`, `landscape-open` and `landscape-closed`.
+5. Add the version to `SUPPORTED_FIRMWARE` in `src/inkboard/services/screen.py`, and change `FRAME_OFFSET` if it moved. If a layout was not recognised, the icons have changed: take
+   the new masks of 40 × 40 from the frame, with `icon_mask(frame, x, y).hex()` in full, into `MASKS`.
+6. Bring the tests in `tests/test_screen.py` along, and run [the checks](../../AGENTS.md#commands).
 
-```powershell
-uv run python scripts/tablet_backup.py "$env:USERPROFILE\Backups\remarkable\$(Get-Date -Format yyyy-MM-dd)-<label>"
-```
+### Verify
 
-The script works in `<dest>.partial-<time>` and renames it to `<dest>` only when every check passed.
-It refuses a `<dest>` that already exists or that lies inside a git repository, creates the folder
-readable by its owner only (on Linux and macOS), and needs the storage's raw size plus 5 GB free on
-the target drive (about 12.7 GB; the backup itself is about 440 MB). What it holds and checks is in
-the script's docstring and in the `README.txt` it writes: a raw image of `mmcblk2` and both boot
-areas (not the `mmcblk2rpmb` security partition, which is a character device), a file copy of
-`/home` and `/etc` with the tablet's own file list and SHA-256 sums, and `SHA256SUMS` over all of
-it. Partitions mounted read-write (p1, p2, p4) change while the tablet runs, so their image hash is
-reported rather than required; p4 is checked through the file copy.
+- The rows (h1) to (h7) of [D6](#d6-check-it-live) are right on the tablet.
 
-Check a backup later (Git for Windows ships `sha256sum`):
+### If it fails
+
+| You see | Do this |
+|---|---|
+| `no all-opaque frame near the old offset` | stop. The memory layout has changed, and this script cannot find the new place. Open an issue with the version |
+| `NOT RECOGNISED`, and the offset is the one in the code | the icons have changed, or a pop-up lies over the toolbar. Close it and run the script again, and then take new masks as step 5 says |
+| anything else | leave the version out. Screen then refuses it, and Sketch goes on |
+
+### The way back
+
+`git restore src/inkboard/services/screen.py tests/test_screen.py`. The tablet was only read.
+
+### Afterwards
+
+- Delete `$env:TEMP\screen_check.py`.
+- A pull request with the new version is welcome. Say in it which tablet and which firmware you measured on.
+
+## D8: Back up the whole tablet
+
+- **Severity:** planned. Before every change on the tablet after D3
+- **Duration:** about 9 minutes
+- **Needs:** D3 done, the USB cable, and about 13 GB free on the drive: the raw size of the storage, 7.65 GB, and 5 GiB more. The backup itself is about 440 MB
+- **Last run:** 26-11-2026, passed
+
+### When to use it
+
+- Before D3b, and before anything is written on the tablet outside `/tmp`. One backup covers the changes of one sitting. A change on a later day gets a new one.
+
+### Before you start
+
+- **A backup holds secrets,** such as Wi-Fi passwords, cloud tokens and SSH host keys, **and every notebook.** Keep it on your own storage. Never sync it, share it or commit it.
+
+### Steps
+
+1. Plug the cable in, and keep the tablet awake for about ten minutes, by tapping the blank page now and then.
+2. Run the script, with a word of your own for `<label>`. It only reads the tablet:
+
+   ```powershell
+   uv run python scripts/tablet_backup.py "$env:USERPROFILE\Backups\remarkable\$(Get-Date -Format yyyy-MM-dd)-<label>"
+   ```
+
+   **Check:** the folder has the name you gave, and not `<name>.partial-<time>`. The script works in the second, and renames it only when every check has passed.
+
+The script refuses a folder that is there already, and one inside a git repository. On Linux and macOS, it makes the folder readable by its owner only. What the backup holds is in the text at
+the top of the script and in the `README.txt` that it writes: a raw image of `mmcblk2` and of both boot areas, a copy of the files in `/home` and `/etc` with the tablet's own list and SHA-256 sums, and
+`SHA256SUMS` for all of it. The security partition `mmcblk2rpmb` is left out, because it is a character device. The partitions that are mounted for writing, p1, p2 and p4, change while the tablet runs, so
+their sums are reported and not required. p4 is checked through the copy of its files.
+
+### Verify
+
+- [Check the backup](#check-a-backup), and then try to [restore one file](#restore-one-file) from it.
+
+### If it fails
+
+| You see | Do this |
+|---|---|
+| the script stops, or the folder keeps `.partial-` in its name | it is not a backup. Wake the tablet, and run it again with a new name |
+| anything else | do not change the tablet |
+
+### The way back
+
+none. The tablet is only read.
+
+## Check a backup
+
+- **Severity:** planned
+- **Duration:** not known
+- **Needs:** Git for Windows, which has `sha256sum`
+- **Last run:** 27-10-2026, passed
 
 ```powershell
 Set-Location "$env:USERPROFILE\Backups\remarkable\<backup folder>"
 & 'C:\Program Files\Git\usr\bin\sha256sum.exe' -c SHA256SUMS
 ```
 
-Every line must end in `OK`.
+**Verify:** every line ends in `OK`.
 
-**Restore one file.** The script streams one member of the tar into `/tmp/restore-test` on the
-tablet (a RAM disk; this writes to the tablet) and prints its SHA-256; moving it into place is a
-separate ssh command you run yourself:
+**The way back:** none. It changes nothing.
+
+## Restore one file
+
+- **Severity:** planned
+- **Duration:** a few minutes
+- **Needs:** a backup from D8, D3 done, and the USB cable
+- **Last run:** 27-10-2026, passed
+
+### When to use it
+
+- To prove a backup, with `etc/hostname`, or when a file on the tablet is lost or damaged.
+
+### Steps
+
+1. Copy the file from the backup to `/tmp/restore-test` on the tablet. **This writes to the tablet,** in memory only. For another file, use its name in the list `home-etc.list`:
+
+   ```powershell
+   uv run python scripts/tablet_backup.py "$env:USERPROFILE\Backups\remarkable\<backup folder>" --restore-test etc/hostname
+   ```
+
+   **Check:** it prints the SHA-256 of the file.
+2. Compare it with the file on the tablet:
+
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'sha256sum /tmp/restore-test/etc/hostname /etc/hostname'
+   ```
+
+   **Check:** both sums are the same, when you prove a backup.
+3. If the file must be put back, move it with an ssh command that you write and run yourself. The script never does that.
+   **Stop:** it replaces a file on the tablet. Take a new backup first.
+
+### Verify
+
+- The sum from step 1 is the one in the backup's `home-etc.sha256`.
+
+### The way back
+
+Remove the copy:
 
 ```powershell
-uv run python scripts/tablet_backup.py "$env:USERPROFILE\Backups\remarkable\<backup folder>" --restore-test etc/hostname
-C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'sha256sum /tmp/restore-test/etc/hostname /etc/hostname'
 C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'rm -r /tmp/restore-test'
 ```
 
-The disk images are the last resort: writing them back needs the tablet's USB recovery mode, which
-this project has not tested.
+## Turn off SSH over Wi-Fi
 
-**A backup holds secrets** (Wi-Fi passwords, cloud tokens, SSH host keys) **and every notebook.**
-Keep it on your PC; never sync, share or commit it.
+- **Severity:** planned
+- **Duration:** a few minutes
+- **Needs:** the USB cable
+- **Last run:** not known
 
-## Troubleshooting
+### When to use it
 
-| Symptom (page detail or ssh error) | Cause | Fix |
-|---|---|---|
-| `Connection timed out` / `No route to host` | tablet asleep, unplugged, or no USB network adapter | wake the tablet; a running server reconnects by itself. Otherwise replug and check the RNDIS adapter (D1) |
-| Chip `Down - connection lost (retrying)` | a running stream ended: cable out, tablet asleep, Wi-Fi gone (ssh's own line is in the server log, `source.down`) | nothing; inkboard tries USB, then Wi-Fi, by itself. Wake the tablet if it slept |
-| Chip `Down - ssh client not found: …` (no retry) | Windows' OpenSSH Client is not installed, or `INKBOARD_SSH_BIN` points to a missing file | add **OpenSSH Client** under **Settings → Optional features** (or, in an elevated PowerShell, `Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0`), then start `serve` again |
-| Chip `Down - Host key verification failed. (retrying)`, or probe prints `ssh failed: Host key verification failed.` | the tablet's SSH host key changed, usually after a firmware update; inkboard checks the key over USB too | confirm over the cable that it is your tablet, then "After a tablet firmware update", step 1 |
-| Chip `Down - replay finished` | a replay without `--loop` reached the end of the recording | nothing; add `--loop` to play it again and again |
-| Chip `Disconnected from inkboard - reconnecting…` | the page lost the server: `serve` stopped or restarted | start `uv run inkboard serve` again; the page reconnects by itself |
-| Chip `USB: no answer (tablet asleep?)` / `<address>: no answer (tablet asleep?)` | the tablet sleeps (the PC keeps its cable address while the tablet sleeps on the cable) | wake it |
-| Chip `… no Wi-Fi search while the USB cable is in` | the cable is in, so inkboard does not search the network | wake the tablet; it connects over USB |
-| Chip `… Wi-Fi search off - set INKBOARD_TABLET_MAC` | no tablet MAC is configured, so inkboard never searches | set `INKBOARD_TABLET_MAC` in `.env` (D3b step 5), or list the address in `INKBOARD_WIFI_ADDRESSES` |
-| Chip `… next Wi-Fi search in N min` | the search runs once when the tablet is lost, then after 5 and 15 minutes, then hourly, to keep the network quiet | wake the tablet: the remembered address is tried every few seconds; or plug in once |
-| Chip `… searched <network> - tablet not found` | the tablet sleeps on this network (its known address is in the searched network), or it has moved to another network since that address was remembered, such as another Wi-Fi or a separate VLAN behind the router; the search only sees the PC's own networks | wake it; if it moved, plug in once (the tablet then reports its new Wi-Fi address) or list the new address in `INKBOARD_WIFI_ADDRESSES` |
-| Chip `… tablet not found (guest or company Wi-Fi may block devices from reaching each other)` | client isolation on the Wi-Fi, the tablet on another network, or asleep on a network inkboard has not seen it on | plug in once (the tablet then reports its Wi-Fi address), or use the cable; on a guest network, use another network |
-| Chip `… too large to search (over /22) - plug in once or set INKBOARD_WIFI_ADDRESSES` | the PC's network has more than 1,022 addresses, so inkboard does not search it | plug in once, or set `INKBOARD_WIFI_ADDRESSES` to the tablet's address |
-| Chip `… routed through a VPN, not searched` | the VPN carries the local network's traffic, so a search would leave the PC | turn the VPN off, or plug in |
-| Chip `Wi-Fi search unavailable (… failed)` | PowerShell or `arp` could not run (policy, or not Windows) | list the address in `INKBOARD_WIFI_ADDRESSES`, or plug in once |
-| Chip `… Wi-Fi search not available on this OS` | the search uses Windows-only reads | list the address in `INKBOARD_WIFI_ADDRESSES`, or plug in once |
-| Chip `… no Wi-Fi or Ethernet network to search` | the PC has no physical network adapter with a private address to search (only the USB cable, or no network at all) | connect the PC to the tablet's network, or plug in |
-| Chip `<address>: SSH refused - SSH over Wi-Fi may be off on the tablet` / `tablet found at <address> but SSH over Wi-Fi is off` | the marker is gone (`rm-ssh-over-wlan off`, a reset) | D3b |
-| Chip `<address>: different SSH host key - not the tablet, or the tablet after a firmware update` | another device has the tablet's old address, or a firmware update changed the key; the address is skipped for 10 minutes and the login key was never offered | plug in; if USB also refuses the key, see `REMOTE HOST IDENTIFICATION HAS CHANGED` below |
-| Cable back in, but the chip stays on Wi-Fi for up to about 30 s | Windows is bringing the cable network back | wait; `Get-NetIPAddress -AddressFamily IPv4 \| Where-Object IPAddress -like '10.11.99.*'` shows when it is back |
-| `ssh root@10.11.99.1` asks for a password | the key belongs to the `remarkable` entry | use `ssh remarkable` |
-| `Permission denied (publickey)` | the key is not in `authorized_keys`, or another key is used | redo D3; `ssh -G remarkable` shows which key is used |
-| `no matching host key type … ssh-rsa` | an old SSH server on an older firmware | add the two `+ssh-rsa` lines to the `remarkable` block only (D2) |
-| `REMOTE HOST IDENTIFICATION HAS CHANGED` | a factory reset or a firmware update (3.24 to 3.29 changed the key, and so did 3.29.0.153 to 3.29.1.0) | confirm it really is your tablet, over the USB cable (`10.11.99.1`), then `ssh-keygen -R remarkable` and `ssh -o StrictHostKeyChecking=accept-new remarkable "echo ok"`; if the key login also fails, redo D3 |
-| Connected, but nothing draws | wrong input device | `uv run inkboard probe`; set `INKBOARD_PEN_DEVICE` |
-| `frame misalignment` | wrong record size or device | `uv run inkboard probe`; set `INKBOARD_EVENT_SIZE` |
-| Strokes rotated or mirrored | the page view does not match the tablet's mode, or the orientation is wrong | switch Vertical / Horizontal; otherwise `uv run inkboard probe` and set `INKBOARD_ORIENTATION` |
-| Probe: "the taps match no orientation" | a tap off its corner, or the tablet not in portrait | run probe again, tapping each corner after its prompt |
-| `pidof dd` shows a reader after the server stopped | a clean stop leaves one until the next pen movement; one from a connection that broke while the tablet slept lingers until the tablet's TCP stack gives up | harmless: it only reads the pen, and exits on the next pen movement once that connection is closed |
-| `[Errno 10048]` address in use | another local server on port 8000 | `Get-NetTCPConnection -LocalPort 8000 -State Listen`; or `uv run inkboard serve --port 8010` |
-| Page loads, status stays "Starting…" | the browser kept an old cached script | reload with Ctrl+Shift+R |
-| Copy image or Save PNG missing after an update | the browser kept the old cached script | reload with Ctrl+Shift+R |
-| Page loads, WebSocket refused | the page was opened from another origin | use `http://127.0.0.1:8000` or `http://localhost:8000` |
-| Erasing on the tablet draws a line in Sketch | with the standard Marker the toolbar Eraser is used with the pen tip, which the pen reports as an ordinary stroke | switch to **Screen**, which shows the erasure; or press **Clear** and draw again |
-| Copy image and Save PNG greyed out, tooltip "Nothing to export yet" | Sketch: no pen strokes on the page (eraser strokes do not count) | draw first |
-| Copy image and Save PNG greyed out, tooltip "No screen frame yet" | Screen: no picture has arrived | wait about 2 s, or press **Refresh** |
-| Screen shows an old picture after a page turn or a menu | finger actions are not in the pen stream, so they do not trigger a grab | press **Refresh** |
-| Screen keeps its last picture and the chip says Down | the tablet is asleep or unplugged | wake it or plug in; Screen fetches a fresh picture when the pen stream reconnects |
-| Screen picture turned the wrong way | the page view does not match the tablet's mode | switch Vertical / Horizontal; the switch also fetches a fresh picture |
-| A pasted or saved image is turned the wrong way | the page view did not match the tablet's mode when you copied | switch Vertical / Horizontal and copy again |
-| "Screen: the tablet is not connected" | the pen stream is down, so there is no link to read the screen over | wake or plug in the tablet; Screen fetches a picture when it reconnects |
-| "Screen: could not start ssh: …" | the SSH client could not be started | see the `ssh client not found` row |
-| "Screen: " followed by an ssh error line | the screen read's own SSH connection failed (the tablet went to sleep, a changed host key) | see the matching chip row above, then **Refresh** |
-| "Screen: the frame could not be loaded" | the page could not fetch the picture from the server (`serve` stopped, or the browser blocked the request) | check that `serve` runs, reload the page, then **Refresh** |
-| "Screen: Screen view supports firmware 3.24 and 3.29; the tablet has …" | a firmware version that was never measured; nothing is read | measure it (D7) |
-| "Screen: the frame does not look like a screen image - re-measure (see docs/operations/device-setup.md, D7)" | the memory offset moved inside a known version | measure it (D7) |
-| "Screen: screen memory not found" / "screen memory could not be read" / "unexpected frame size" | xochitl's memory layout changed | measure it (D7) |
-| "Screen: the tablet app is not running (restarting?)" | xochitl is restarting (after an update, or a crash) | wait, then **Refresh** |
-| "Screen: the tablet did not answer within 10 s" | the tablet is asleep or busy | wake it, then **Refresh** |
-| Notice "Copied - menu kept" (hover: "menu layout not recognised") | Copy menu is off but no known toolbar layout was found: a pop-up over the toolbar, the file library, or the left-handed layout | close the pop-up and copy again, or keep the menu in the image |
-| Copy image greyed out, tooltip "This browser cannot copy images" | the browser cannot put images on the clipboard | use Save PNG, or a current Chrome or Edge |
-| "✕ Copy failed - use Save PNG" (hover it for the error name) | the page was not focused, or it was opened from an address other than 127.0.0.1 / localhost | click the page and press Copy image again; open `http://127.0.0.1:8000`; or use Save PNG |
-| Pasting into Claude Code in a terminal does nothing | on Windows, Ctrl+V pastes text only | press **Alt+V** |
+- You no longer want port 22 open on Wi-Fi, or the proof in D3b failed. USB keeps working all the time.
 
-## After a tablet firmware update
+### Steps
 
-With automatic updates on (the tablet's default), this can happen overnight; D0 shows how to
-choose when it updates. Over the cable, in this order, before trusting live use:
+1. Close the port. **This changes the tablet:**
 
-1. `C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable "echo ok"`: expect a changed
-   host key (see the troubleshooting table), and replace it only after confirming it is your
-   tablet.
-2. `uv run inkboard probe` (D4).
-3. D7 for the Screen view.
-4. D8, a new backup, before the next step changes the tablet.
-5. D3b steps 1–2, if you use SSH over Wi-Fi: the update replaces `/etc`, which removes the Wi-Fi
-   unit file, while the marker in `/home` survives, so **SSH over Wi-Fi comes back with password
-   login** until the unit file is installed again. Install and prove it at once, or turn SSH over
-   Wi-Fi off first (`rm-ssh-over-wlan off`).
-6. D3b step 3 if you turned it off, then the step 4 proofs.
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'rm-ssh-over-wlan off'
+   ```
 
-## Rollback
+   **Check:** `Test-NetConnection <tablet address> -Port 22` fails.
+2. **Stop:** go on only when the port is closed. Without the unit file, Wi-Fi accepts the root password.
 
-The D8 backup restores any file.
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'rm /etc/systemd/system/dropbear-wlan@.service'
+   ```
 
-- **SSH over Wi-Fi** (in this order): `rm-ssh-over-wlan off`; then
-  `rm /etc/systemd/system/dropbear-wlan@.service` and `systemctl daemon-reload`, each as its own
-  command; then delete inkboard's remembered address (`link.json`, see README, "USB and Wi-Fi").
-  USB keeps working throughout.
-- **Key login:** on the tablet, remove the `inkboard` line from `/home/root/.ssh/authorized_keys`.
-  On the PC, `ssh-keygen -R remarkable`, remove the `Host remarkable` block from `~/.ssh/config`
-  (or restore your backup of it), and delete the `id_ed25519_remarkable` key pair.
+3. Let the tablet read its unit files again:
+
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'systemctl daemon-reload'
+   ```
+
+4. Delete inkboard's remembered address, [`link.json`](../page-and-link.md#where-the-address-is-kept).
+
+### Verify
+
+- With the cable in, the chip shows **Connected · USB**. With the cable out, the port on Wi-Fi does not answer.
+
+### The way back
+
+[D3b](#d3b-turn-on-ssh-over-wi-fi).
+
+## Remove the key login
+
+- **Severity:** planned
+- **Duration:** a few minutes
+- **Needs:** the USB cable, and the root password
+- **Last run:** not known
+
+### When to use it
+
+- You stop using inkboard, or the PC no longer needs to reach the tablet. If SSH over Wi-Fi is on, [turn it off](#turn-off-ssh-over-wi-fi) first, because that needs the key.
+
+### Steps
+
+1. On the tablet, remove the line that ends in `inkboard` from `/home/root/.ssh/authorized_keys`. **This changes the tablet.** A command for it is `not known` ([R-3](../../ROADMAP.md#r-3-the-way-out-of-the-setup-has-been-followed-once)): log in with `ssh remarkable`, and
+   use an editor there.
+   **Check:** `C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable "echo ok"` says `Permission denied`.
+2. On the PC, forget the host key:
+
+   ```powershell
+   C:\Windows\System32\OpenSSH\ssh-keygen.exe -R remarkable
+   ```
+
+3. Remove the block `Host remarkable` from `~/.ssh/config`, or put your copy from D3 back if nothing else in the file has changed since.
+4. **Stop:** the key cannot be made again. Go on only when nothing else uses it.
+
+   ```powershell
+   Remove-Item $env:USERPROFILE\.ssh\id_ed25519_remarkable, $env:USERPROFILE\.ssh\id_ed25519_remarkable.pub
+   ```
+
+### Verify
+
+- `ssh root@10.11.99.1` asks for the password.
+
+### The way back
+
+[D2](#d2-log-in-for-the-first-time) and [D3](#d3-log-in-with-a-key), with a new key. After step 4, the old one is gone.
+
+## Remove inkboard
+
+- **Severity:** planned
+- **Duration:** a few minutes
+- **Needs:** the USB cable
+- **Last run:** not known
+
+### When to use it
+
+- You stop using inkboard. On the PC, it is the repository folder and, once it has seen the tablet on Wi-Fi, a small `link.json`.
+
+### Steps
+
+1. Stop `serve` with Ctrl+C.
+2. If you use SSH over Wi-Fi, [turn it off](#turn-off-ssh-over-wi-fi).
+3. [Remove the key login](#remove-the-key-login).
+4. **Stop:** the repository folder can hold your own recordings in `recordings/`, and your settings in `.env`. Keep what you want from it. Then delete the folder, and
+   [`link.json`](../page-and-link.md#where-the-address-is-kept).
+
+### Verify
+
+- `ssh remarkable` no longer finds the tablet, and no `serve` answers on `http://127.0.0.1:8000`.
+
+### The way back
+
+Clone the repository again, and set the tablet up from [D2](#d2-log-in-for-the-first-time).
+
+### Afterwards
+
+- The backups from D8 stay where you put them. They hold secrets and every notebook, so decide what happens to them.
+
+## Not a fault
+
+- **The cable is in again, but the chip stays on Wi-Fi for up to about 30 seconds.** Windows is bringing the cable network up.
+  `Get-NetIPAddress -AddressFamily IPv4 | Where-Object IPAddress -like '10.11.99.*'` shows when it is there.
+- **`pidof dd` shows a reader after the server was stopped.** A clean stop leaves one until the pen next moves. One from a connection that broke while the tablet slept stays until the tablet
+  gives that connection up. It only reads the pen, and ends the next time the pen moves after its connection is closed.
