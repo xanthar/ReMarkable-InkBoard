@@ -62,10 +62,10 @@ The link between them, USB or Wi-Fi, is chosen by a part of `serve` that is not 
 
 ### Around it
 
-- **Page** (`src/inkboard/static/`): draws the strokes and the frame, and makes the exported picture. Sketch has one drawing path for the page and the export, so that they look the same. It loads nothing from the internet.
+- **Page** (`src/inkboard/static/`): draws the strokes and the frame, and makes the exported picture. Sketch has one drawing path for the page and the export, so that the lines are the same. Only the colours differ. It loads nothing from the internet.
 - **Snapshot** (`src/inkboard/services/pull.py`): a client of a running `serve`. It asks for a new frame the way the page does, and turns it into a PNG file itself, with the standard library.
 - **Probe** (`src/inkboard/services/probe.py`): finds the pen device, the size of a record and the orientation, for the setup.
-- **Backup** (`scripts/tablet_backup.py`): copies the tablet's whole storage and verifies it. It is not part of the package, and uses the same ssh settings.
+- **Backup** (`scripts/tablet_backup.py`): copies the tablet's whole storage and verifies it. It is not part of the package, and uses the user's own host entry as it is written, like `probe` and `record`.
 - **Unit file for the tablet** (`contrib/`): turns passwords off for SSH over Wi-Fi. A person installs it.
 
 Settings (`src/inkboard/core/config.py`) are special in one way: the host and the pen device end up in an ssh command line, so both are held to strict patterns.
@@ -116,7 +116,7 @@ A change that must break one of these is a design decision with an ADR of its ow
   that is there and does not work. Try a change of it in a shell.
 - **A frame that fails its checks never reaches the page.** The place in memory can move, and the page would then show, or an agent get, something that is not the screen. Proven by `tests/test_screen.py` for a frame that is too short or not opaque. The checks do not recognise every wrong read: a place that has moved by whole pixels, with opaque memory around it, passes.
 - **The Sketch export is made in the page, and the Screen export in the page or in the command,** never in the server, which has no image library. `tests/test_pull.py` ties the pixels of the command to a stored hash of the page's. Proven by that file for a change in the command. No test
-  notices a change in the page, so [it is checked by hand](operations/maintenance.md#prove-that-the-sketch-export-is-unchanged).
+  notices a change in the page, so both exports are checked by hand: [Sketch](operations/maintenance.md#prove-that-the-sketch-export-is-unchanged) and [Screen](operations/maintenance.md#take-the-hash-of-the-screen-export-again).
 - **The page and `src/inkboard/services/pull.py` never log,** and show only the name of an unexpected error, never its text, because the text could hold a part of the picture. Proven by `tests/test_pull.py` for the error of the command. No test shows the rest.
 - **An error is logged without local variables.** `rich` comes in with the development tools, and structlog then prints every local variable of an error, also a frame or a list of points. So `src/inkboard/core/logging.py` sets `plain_traceback`. Proven by
   `tests/test_logging.py`.

@@ -35,7 +35,7 @@ inkboard is a live drawing board for the reMarkable 2. It reads the pen over SSH
 **Never**
 
 - Change a user's tablet from code or a test. A person runs the steps of the runbook, on purpose, and after a backup.
-- Log a stroke, a coordinate, a pressure or a frame, or write a frame to disk outside `inkboard snapshot`. It is handwriting, and it shows whatever is open on the tablet.
+- Log a stroke, a coordinate, a pressure or a frame, or let the server write a frame to disk. It is handwriting, and it shows whatever is open on the tablet.
 - Commit a real device, address, path or drawing. Raw captures go to `recordings/`, which Git ignores. The one exception is `tests/fixtures/rm2-sample.bin`, a real recording that holds nothing personal.
 - Change a test so that it fits changed code, unless the new behaviour was intended and you say so.
 - Lower the coverage floor of 98%. It only goes up.
@@ -91,7 +91,7 @@ gitleaks git . --config .gitleaks.toml --redact --no-banner
 ```
 
 - The tests need no tablet and no network. `tests/fake_device.py` stands in for ssh, a real recording fixes the decoder and the orientation, and `tests/netguard.py` fails a test of the link or the search that reaches the network
-  or starts a process. They never read your `.env`: `tests/conftest.py` clears every `INKBOARD_*` variable.
+  with `connect` or `sendto`, or starts a process with `subprocess`. It does not see other ways ([R-21](ROADMAP.md#r-21-a-test-fails-when-an-important-protection-is-gone)). The tests never read your `.env`: `tests/conftest.py` clears every `INKBOARD_*` variable.
 - `ruff format --check .` also reads the Python blocks in Markdown files, such as the script in the runbook, so a change to a document alone can fail it. `uv run ruff format .` corrects them.
 - CI also runs the tests on Windows, osv-scanner on `uv.lock`, and CodeQL on `main` and pull requests.
 - `.public-audit-allow` lists the exceptions for the owner's check for private values, such as the tablet's USB address. Add a line only for a value that is the same for everybody. The owner's public contact address is the one exception.
@@ -128,7 +128,7 @@ A pull request, also one from Dependabot, is merged on GitHub by the owner when 
 - **`serve` must be started again after a change.** It holds `inkboard.exe` open, so `uv run` can fail beside it: see
   [R-1](ROADMAP.md#r-1-uv-run-works-beside-a-running-serve-after-an-update).
 - **A browser that has cached a bad answer keeps it after the fix,** because a 304 keeps the old headers. Load the page again with Ctrl+Shift+R.
-- **A scripted `click()` on Copy image never finishes,** because it is not a click by a user. The button also needs the page focused, and opened as `127.0.0.1` or `localhost`.
+- **A scripted `click()` on Copy image never finishes,** because it is not a click by a user. The button also needs the page focused, and opened as `127.0.0.1` or `localhost`, because the browser gives the clipboard only to a page in a secure context.
 - **A screenshot from Chrome can time out while the mouse rests on something with a tooltip.** Move the mouse away first.
 - **`#board { display: block }` wins over the browser's rule for `[hidden]`.** `src/inkboard/static/styles.css` states `[hidden]` again for both canvases.
 - **A page that connects while a replay runs can get a few points twice.** Take the hash of an export only when the replay has finished.

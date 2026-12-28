@@ -739,7 +739,7 @@ Everything here only reads the tablet.
    **Check:** the layout is `portrait-open`. The icons fit only at the true offset, which matters when the opaque run is longer than one frame.
 4. Run it again with the toolbar closed, and both ways in landscape mode.
    **Check:** the layouts are `portrait-closed`, `landscape-open` and `landscape-closed`.
-5. Add the version to `SUPPORTED_FIRMWARE` in `src/inkboard/services/screen.py`. **If the offset has moved,** note that there is one `FRAME_OFFSET` for every version in that list, so a new value makes the
+5. Add the first two parts of the version, such as `3.30`, to `SUPPORTED_FIRMWARE` in `src/inkboard/services/screen.py`. **If the offset has moved,** note that all versions in that list share one `FRAME_OFFSET`, so a new value makes the
    others read the wrong place. For your own use, change it and list only your version. For everybody, the code first needs an offset for each version: open an issue with what you measured. If a layout was not recognised, the icons have changed: take
    the new masks of 40 × 40 from the frame, with `icon_mask(frame, x, y).hex()` in full, into `MASKS`.
 6. Bring the tests in `tests/test_screen.py` along, and run [the checks](../../AGENTS.md#commands).
@@ -752,7 +752,8 @@ Everything here only reads the tablet.
 
 | You see | Do this |
 |---|---|
-| `bytes read 0`, also when the next line says that the memory layout changed | nothing was read: the tablet sleeps, or ssh failed. Wake it, see that `ssh remarkable "echo ok"` works, and run the script again |
+| `ssh exit 255 bytes read 0`, whatever the next line says | ssh failed, for instance because the tablet sleeps. Wake it, see that `ssh remarkable "echo ok"` works, and run the script again |
+| `ssh exit 0 bytes read 0` | the tablet answered, but the memory could not be read. See that the tablet shows an open notebook, and run the script once more. If it is still 0, the memory layout has changed: stop, and open an issue with the version |
 | `no all-opaque frame near the old offset`, and bytes were read | stop. The memory layout has changed, and this script cannot find the new place. Open an issue with the version |
 | `NOT RECOGNISED`, and the offset is the one in the code | the icons have changed, or a pop-up lies over the toolbar. Close it and run the script again, and then take new masks as step 5 says |
 | anything else | leave the version out. Screen then refuses it, and Sketch goes on |
@@ -902,8 +903,9 @@ C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'rm -r /tmp/rest
    C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes remarkable 'systemctl daemon-reload'
    ```
 
-4. Make inkboard stop trying Wi-Fi: stop `serve`, put a `#` in front of `INKBOARD_TABLET_MAC` and `INKBOARD_WIFI_ADDRESSES` in `.env`, and delete [`link.json`](../page-and-link.md#where-the-address-is-kept).
-   The file comes back when the tablet reports its Wi-Fi address over the cable. That does no harm: the port is closed.
+4. Make inkboard forget the Wi-Fi: stop `serve`, put a `#` in front of `INKBOARD_TABLET_MAC` and `INKBOARD_WIFI_ADDRESSES` in `.env`, and delete [`link.json`](../page-and-link.md#where-the-address-is-kept).
+   inkboard writes the file again when the tablet is on Wi-Fi and connects over the cable, and then tries that address when the cable is out. No setting prevents that. The tablet's port is closed, and the check of
+   the host key stops any other device that has the address, before the login.
 
 ### Verify
 

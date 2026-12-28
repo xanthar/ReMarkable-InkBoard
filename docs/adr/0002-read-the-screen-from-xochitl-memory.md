@@ -1,6 +1,6 @@
 # ADR 0002: The tablet's screen is read from xochitl's memory over SSH, read-only
 
-- **Status:** accepted, point 5 replaced by [ADR 0004](0004-a-command-pulls-the-screen.md)
+- **Status:** accepted, point 5 and "served only to the page's own request" replaced by [ADR 0004](0004-a-command-pulls-the-screen.md)
 - **Date:** 26-10-2026
 - **Decided by:** the owner
 - **Builds on:** [ADR 0001](0001-pen-events-over-system-ssh.md)
@@ -47,7 +47,7 @@ The reasons:
 ## Consequences
 
 - The offset and the list of firmware versions are measurements, and nobody has promised them. A firmware update can move the offset, as
-  3.23 and 3.24 did. Screen then refuses or reports a bad frame, Sketch goes on, and section D7 of
+  3.23 and 3.24 did. Screen refuses a version that was not measured. Within a measured one, it reports a bad frame, apart from the exception in point 4. Sketch goes on, and section D7 of
   [the runbook](../operations/device-setup.md) says how to measure again. Versions 3.24.0.149 and 3.29.0.153 share the offset 2,629,640.
 - It is not live video. A picture comes a second or two after the pen lifts, and what is done with a finger needs Refresh. Live video would
   need a helper on the tablet, which is a change to it.

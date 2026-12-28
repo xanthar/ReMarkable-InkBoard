@@ -96,7 +96,7 @@ Wake the tablet, run `uv run inkboard serve` in the repository folder, and open 
 
 1. inkboard starts the SSH client of your PC and reads the raw data of the tablet's pen as it is written.
 2. It turns the data into strokes, turns them upright, and sends them to the page in your browser.
-3. When you show Screen and the pen rests, a second, short SSH command reads one picture of the screen from the memory of the tablet's own app. Its size and pixels are checked before it is shown, which stops most wrong reads.
+3. When you show Screen and the pen rests, a second, short SSH command reads one picture of the screen from the memory of the tablet's own app. Its size and pixels are checked before it is shown. That stops a read that is not a picture, but [not every wrong one](SECURITY.md#known-limits).
 4. Before every connection, it chooses the way to the tablet: the cable when it is in, and otherwise Wi-Fi.
 
 The parts and how they fit together are in [docs/architecture.md](docs/architecture.md).

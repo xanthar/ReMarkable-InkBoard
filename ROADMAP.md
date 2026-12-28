@@ -9,7 +9,7 @@ code. Drawing an idea is often quicker than describing it. Open work only. What 
 ## Where it stands
 
 inkboard is in use and is kept running: faults and dependencies are looked after, and no new feature is being built. It draws live, shows the
-tablet's screen, works over USB and Wi-Fi, and an agent can fetch the picture itself. The most serious known fault is
+tablet's screen, works over USB and Wi-Fi, and an agent can fetch the picture itself. The fault that a user is most likely to meet is
 [R-1](#r-1-uv-run-works-beside-a-running-serve-after-an-update). Nothing here is decided to be next.
 
 ## Overview
@@ -79,7 +79,9 @@ none
 - **Why:** both are handwriting. `inkboard snapshot` and the backup refuse a place inside a work tree, but look only for `.git` in the folders above it, so a work tree whose git folder lies elsewhere (`core.worktree`) is not seen.
   `record` refuses no place at all.
 - **Waits for:** the owner: shall it be corrected now?
-- **Known so far:** the folder `recordings/` is ignored by Git only in this repository
+- **Known so far:**
+  - the folder `recordings/` is ignored by Git only in this repository
+  - `record` writes the file with ordinary rights, so others on a shared Linux PC may be able to read it. A snapshot is made for its owner only there. Read in the code, not tried
 
 ### R-21 A test fails when an important protection is gone
 - **Why:** each protection was taken out of a copy of the code, and for some of them no test failed. A later change could remove one unseen.
@@ -89,7 +91,8 @@ none
     the check of `Host` for the WebSocket
   - no test runs the script of the page, so its export is checked by hand
   - the guard of the tests against the network, `tests/netguard.py`, does not see `connect_ex`, `os.system` or `os.spawnl`, and no test notices when it is emptied
-  - `SECURITY.md` and the rules in the architecture document say for each claim what no test shows
+  - no test shows that `inkboard` switches the filter of the log on when it starts
+  - `SECURITY.md` and the rules in the architecture document say the most important of what no test shows
 
 ### R-22 A wrong read of the screen is recognised
 - **Why:** the check of a frame looks at its size and at whether every pixel is opaque. When a firmware update within 3.24 or 3.29 moves the screen in memory, other memory of the tablet's app could be shown as a picture.
@@ -99,7 +102,9 @@ none
 ### R-23 A malformed request gets an ordinary answer
 - **Why:** on Windows, a path such as `/a%22b` or a very long name gives an error 500 without the page's security headers, and puts a traceback in the console.
 - **Waits for:** the owner: shall it be corrected now?
-- **Known so far:** the answer holds a fixed text and nothing of the user's
+- **Known so far:**
+  - the answer holds a fixed text and nothing of the user's
+  - the refusal of a WebSocket with a foreign `Host`, and the web server's own error 400, lack the headers too
 
 ### R-2 A disk image can be written back to the tablet
 - **Why:** the backup holds raw images of the whole storage as the last resort, and nobody has written one back. Whoever needs it has no steps to follow.
@@ -116,7 +121,7 @@ none
 - **See:** [the runbook](docs/operations/device-setup.md#remove-the-key-login)
 
 ### R-24 A wrong setting is told in one line
-- **Why:** `serve`, `probe` and `record` answer a setting that is not allowed with a long Python error, which also shows the value, such as the tablet's MAC. `inkboard snapshot` names only the setting, in one line.
+- **Why:** `serve`, `probe`, `record` and `scripts/tablet_backup.py` answer a setting that is not allowed with a long Python error, which also shows the value, such as the tablet's MAC. `inkboard snapshot` names only the setting, in one line.
 - **Waits for:** the owner: shall it be corrected now?
 
 ### R-25 An unexpected error in a read of the screen is told

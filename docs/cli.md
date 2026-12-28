@@ -71,7 +71,7 @@ Put the ones you need in a file named `.env` in the folder you start inkboard in
 | `INKBOARD_WIFI_ADDRESSES` | empty | Wi-Fi addresses to try, separated by commas. Private IPv4 addresses on the LAN only, at most 16 |
 | `INKBOARD_TABLET_MAC` | none | the address of your tablet's Wi-Fi network card. Without it, inkboard never searches your network |
 
-A value that is not allowed stops `serve`, `probe` and `record` with a long Python error and exit code 1. Its last lines name the setting and what is wrong with it. Hide your values before you share it:
+A value that is not allowed stops `serve`, `probe`, `record` and `scripts/tablet_backup.py` with a long Python error and exit code 1. Its last lines name the setting and what is wrong with it. Hide your values before you share it:
 it can show what you wrote. `inkboard snapshot` names only the setting, in one line.
 
 `uv run inkboard probe` measures the three pen settings on your tablet.

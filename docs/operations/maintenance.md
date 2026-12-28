@@ -19,8 +19,8 @@ drawn, shown or written.
 
 | You see, or want to | It means | Do this |
 |---|---|---|
-| `test_the_painted_test_card_matches_the_page_export` fails | the pixels of `inkboard snapshot` or of the test card have changed. That is a fault, unless it was the purpose. The test does not see a change in the page | find the change first. If it was intended, [take the hash of the Screen export again](#take-the-hash-of-the-screen-export-again) |
-| Change the page's script, style or drawing | an exported picture can change in ways that no unit test sees | [Prove that the Sketch export is unchanged](#prove-that-the-sketch-export-is-unchanged) |
+| `test_the_painted_test_card_matches_the_page_export` fails | the pixels of `inkboard snapshot` or of the test card have changed. That is a fault, unless it was the purpose. The test does not see a change in the page | find the change first. If it was intended, make the same change in the page, and then [take the hash of the Screen export again](#take-the-hash-of-the-screen-export-again) |
+| Change the page's script, style or drawing | an exported picture can change in ways that no unit test sees | [Prove that the Sketch export is unchanged](#prove-that-the-sketch-export-is-unchanged), and do steps 1 to 3 of [the hash of the Screen export](#take-the-hash-of-the-screen-export-again): it must still be the one in `tests/test_pull.py` |
 | Replace a picture in the README | | [Take a new screenshot](#take-a-new-screenshot) |
 | Release a version | | [Make a release](#make-a-release) |
 | A released version has a fault | | [Make a release](#make-a-release) with the correction, and the next number. A tag that is out is not moved |
@@ -93,6 +93,7 @@ none. It changes nothing in the repository. To take a new baseline, remove the k
 
 ### When to use it
 
+- You have changed anything in the page, and want to see that its Screen export is the same. Do steps 1 to 3, and compare. They cover Vertical only, so look at a picture in Horizontal too.
 - You have changed the test card, the painting of the menu or the page's Screen export on purpose. `PAGE_TEST_CARD_RGBA_SHA256` in `tests/test_pull.py` is the SHA-256 of the pixels in the page's own Save PNG of the test card. It ties
   `inkboard snapshot` to the page.
 
@@ -108,7 +109,7 @@ none. It changes nothing in the repository. To take a new baseline, remove the k
 3. Run the script from [Prove that the Sketch export is unchanged](#prove-that-the-sketch-export-is-unchanged) in the console, without its three lines that name `key` or `localStorage`, and with the last line of the `try` block replaced by
    `return { w: bmp.width, h: bmp.height, hash: h };`.
    **Check:** it reports `w: 1404, h: 1872`.
-4. Put the hash in `PAGE_TEST_CARD_RGBA_SHA256`, and say in the commit or the pull request why it changed.
+4. Only when the change was on purpose, put the hash in `PAGE_TEST_CARD_RGBA_SHA256`, and say in the commit or the pull request why it changed.
 
 ### Verify
 
@@ -238,4 +239,4 @@ none. It changes nothing in the repository. To take a new baseline, remove the k
 
 ### The way back
 
-Until the merge in step 6, delete the branch. After it, `main` is corrected with a new commit. After step 7, the version stays out: correct it in the next one, and mark the old one `[YANKED]` in the changelog when nobody should use it.
+Until the merge in step 6, go back with `git switch main`, and delete the branch with `git branch -D release/<VERSION>`, and on GitHub too when it was pushed. After it, `main` is corrected with a new commit. After step 7, the version stays out: correct it in the next one, and mark the old one `[YANKED]` in the changelog when nobody should use it.
