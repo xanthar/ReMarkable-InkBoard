@@ -123,7 +123,7 @@ afterwards.
 
 ### The way back
 
-`git restore tests/test_pull.py`, before it is committed.
+`git restore tests/test_pull.py`, before it is committed. If you changed `src/inkboard/services/pull.py` in step 4, undo that change too.
 
 ## Take a new screenshot
 
